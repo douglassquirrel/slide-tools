@@ -1,23 +1,29 @@
 # slide-tools
 
-Small command-line tools for working on PowerPoint decks from Terminal on a Mac. The first one,
-`check-deck`, checks a book's art decks against its Word manuscript before they go to a
-publisher. Each deck has one slide per figure, showing the picture, its callout, its caption and
-its credit line, with the alt text in the slide's notes. The tool checks that every caption and
-credit matches the manuscript, that every figure has a slide, that the QR-code slides carry the
-right addresses, and that a greyscale deck and a colour deck agree. Everything particular to one
-book lives in a settings file, not in the code.
+Small command-line tools for working on PowerPoint decks from Terminal on a Mac, made for a
+book's art decks: one slide per figure, showing the picture, its callout, its caption and its
+credit line, with the alt text in the slide's notes. `check-deck` checks the decks against the
+book's Word manuscript before they go to a publisher: every caption and credit, every figure
+having a slide, the QR-code slides' addresses, and a greyscale deck agreeing with a colour one.
+`replace-picture` writes a copy of a deck with one slide's picture replaced by a new image (an
+SVG included, stored as PowerPoint stores one), in the old picture's place, changing nothing
+else. Everything particular to one book lives in a settings file or on the command line, not in
+the code.
 
 ## Requirements
 
-- macOS with its own Python 3 (`/usr/bin/python3`, 3.9 or later). Nothing else: no Python packages.
-  A `.pptx` and a `.docx` are zip archives of XML, read with the standard library.
+- macOS with its own Python 3 (`/usr/bin/python3`, 3.9 or later). No Python packages: a `.pptx`
+  and a `.docx` are zip archives of XML, read with the standard library.
+- Optional, for `replace-picture` only: `rsvg-convert`, to make the PNG fallback an SVG needs
+  (`brew install librsvg`). Without it, give the fallback yourself with `--fallback`.
 
 ## Installation
 
 ```bash
 git clone https://github.com/douglassquirrel/slide-tools.git ~/slide-tools
 ~/slide-tools/check-deck --help
+~/slide-tools/replace-picture --help
+brew install librsvg    # optional: only for replace-picture to make SVG fallbacks itself
 ```
 
 Run the commands where the checkout is (`~/slide-tools/check-deck`), from any folder, or put the
@@ -41,7 +47,22 @@ FAIL both decks' text and notes are the same apart from the colour words: slide 
 RESULT: 2 FAIL(S)
 ```
 
-(The decks and manuscript here are made up, from the tests.)
+`replace-picture` never touches the deck it is given, and `--dry-run` writes nothing:
+
+```bash
+replace-picture grey-deck.pptx --title "Figure 2.1" --image loop.svg --out new-deck.pptx --dry-run
+```
+
+```
+Deck grey-deck.pptx: slide 3 (“Figure 2.1”), picture 1 of 1 (ppt/media/image2.png)
+Old frame: 10.16 × 7.62 cm at 2.54, 2.54 cm
+New image: loop.svg (SVG, 800 × 600), PNG fallback to be rendered by rsvg-convert at 1200 × 900 px
+Placed: 10.16 × 7.62 cm at 2.54, 2.54 cm, fitted inside the old frame
+Would drop ppt/media/image2.png: nothing else in the deck uses it
+Dry run: nothing written; would write new-deck.pptx
+```
+
+(The decks, manuscript and images here are made up, from the tests.)
 
 ## Usage
 
@@ -109,7 +130,45 @@ table is refused, so a misspelt key is caught.
 **Two decks** must have the same number of slides, and each slide the same text and notes once the
 colour words are set aside; the slides that differ are named.
 
+### replace-picture
+
+```
+replace-picture DECK.pptx (--slide N | --title TEXT) --image FILE [--fallback PNG] [--picture K]
+                --out NEW.pptx [--dry-run]
+```
+
+- `--slide N` or `--title TEXT`: the slide, by its number (1 for the first) or by the start of
+  its title (its first line of text). A title equal to TEXT wins over titles that only start with
+  it, so `--title "Figure 1.1"` finds "Figure 1.1" and not "Figure 1.10".
+- `--image FILE`: the new image, PNG, JPEG, TIFF or SVG, known by its contents, not its name.
+- `--fallback PNG`: for an SVG only, the PNG shown by programs that cannot show SVG. Without it,
+  `rsvg-convert` makes one at 300 dpi at the size the picture is placed.
+- `--picture K`: which picture, when the slide has more than one (1 for the first).
+- `--out NEW.pptx`: the new deck. It must not exist.
+- `--dry-run`: say what it would do; write and render nothing.
+
+The new image goes where the old picture was, as large as fits inside the old picture's frame
+without stretching, and centred in it; the frame's rotation is kept and any crop removed. An SVG
+goes in as PowerPoint stores one: the picture shows the PNG, and carries the SVG for programs that
+can show it. The slide's text, notes, alt text and other shapes, and every other slide, are kept
+exactly as they were. The old image is dropped from the new deck if nothing else uses it.
+
+```
+$ replace-picture new-deck.pptx --slide 2 --image cat-scan.jpg --out newer-deck.pptx
+Deck new-deck.pptx: slide 2 (“Figure 1.1”), picture 1 of 1 (ppt/media/image1.png)
+Old frame: 10.16 × 7.62 cm at 2.54, 2.54 cm
+New image: cat-scan.jpg (JPEG, 1500 × 1800 px, 600 dpi at the placed size)
+Placed: 6.35 × 7.62 cm at 4.45, 2.54 cm, fitted inside the old frame
+Dropped ppt/media/image1.png: nothing else in the deck uses it
+Wrote newer-deck.pptx
+```
+
+To replace pictures in two decks, or several pictures, run it once for each, each time on the
+deck the last run wrote. Then check the result with `check-deck`.
+
 ## Errors and exit codes
+
+### check-deck
 
 | Exit | When | What to do |
 |---|---|---|
@@ -121,6 +180,19 @@ colour words are set aside; the slides that differ are named.
 
 It never prints a Python traceback, and it never writes or changes a file.
 
+### replace-picture
+
+| Exit | When | What to do |
+|---|---|---|
+| 0 | The new deck was written (or, with `--dry-run`, would be). | |
+| 1 | Refused: the deck or image is missing or unreadable; the image is not PNG, JPEG, TIFF or SVG, or its size cannot be read; the fallback is not a PNG; no slide or several match (they are named); the slide has no picture, or several and no `--picture`, or fewer than K; the picture is linked, not held in the deck, or takes its place from the layout; `--out` exists or its folder does not; an SVG with no `--fallback` and no `rsvg-convert`; `rsvg-convert` failed, took over 60 seconds or made no PNG. | The one line on stderr says which, and what to give or install. Nothing was written. |
+| 2 | Bad arguments (usage is printed), or `--fallback` with an image that is not an SVG. | |
+| 3 | An unexpected error (a bug). | Nothing was written. Report it with the command you ran. |
+| 130 | Stopped with Ctrl-C. | |
+
+It writes the new deck beside `--out` under a temporary name and puts it in place only if
+`--out` still does not exist, so a failure leaves nothing behind.
+
 ## Testing
 
 From the checkout, with the dev tools in `.venv/` (see Contributing):
@@ -130,11 +202,13 @@ From the checkout, with the dev tools in `.venv/` (see Contributing):
 .venv/bin/ruff check .
 ```
 
-The suite needs no network and no program beyond Python: every deck and manuscript in it is made
-up by `tests/deckkit.py` and `tests/samples.py`. `tests/tier1/` tests the readers, the settings,
-the text rules and the checks; `tests/tier2/` runs the commands as a user does, mostly by calling
-their `main`, a few as programs. No test is slow. Coverage: 99% of lines (28 November 2026). The
-whole suite runs in about 1.6 seconds.
+The suite needs no network and no program beyond Python: every deck, manuscript and image in it
+is made up by `tests/deckkit.py` and `tests/samples.py`, and `rsvg-convert` is replaced by a
+stand-in, `tests/stubs/rsvg-convert`, that `tests/conftest.py` links onto each test's `PATH`.
+`tests/tier1/` tests the readers, the settings, the text rules, the checks, image sizes, fitting
+and the XML edits; `tests/tier2/` runs the commands as a user does, mostly by calling their
+`main`, a few as programs. No test is slow. Coverage: 99% of lines (28 November 2026), 189 tests,
+about 2.5 seconds.
 
 **Manual checks (Tier 3)**, read only, against a book's real decks:
 
@@ -145,17 +219,23 @@ shasum -a 256 -c before.sha256
 ```
 
 The result should agree with any earlier check of the same files, and the checksums must still
-match.
+match. For `replace-picture`, on copies in a scratch folder: a `--dry-run`, then the real run;
+compare the two decks' parts (only the slide, its relationships, `[Content_Types].xml` and the
+media should differ); run `check-deck` on the result; and open it in PowerPoint and Keynote.
 
 ## Known limitations and non-goals
 
 - Text is read from text boxes and placeholders, not from tables, charts or SmartArt on a slide.
 - Only the manuscript's body is read, not its notes, headers or text boxes.
 - `check-deck` only reports; it never fixes a deck.
+- `replace-picture` replaces one picture a run, and edits slides whose XML uses the usual
+  `p:`, `a:` and `r:` prefixes PowerPoint writes; it refuses any other.
+- It does not convert EPS or AI files: give it an SVG, PNG, JPEG or TIFF.
 
 ## Notes for users
 
 - 28 November 2026: `check-deck` is new.
+- 28 November 2026: `replace-picture` is new.
 
 ## Contributing
 

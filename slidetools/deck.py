@@ -51,9 +51,14 @@ def read_deck(path):
 
 def read_parts(path):
     """Every entry of the zip at `path`: name -> bytes."""
+    return {info.filename: data for info, data in read_entries(path)}
+
+
+def read_entries(path):
+    """Every entry of the zip at `path`, in order, as (ZipInfo, bytes)."""
     try:
         with zipfile.ZipFile(path) as archive:
-            return {name: archive.read(name) for name in archive.namelist()}
+            return [(info, archive.read(info)) for info in archive.infolist()]
     except FileNotFoundError:
         raise DeckError(f"{path}: no such file") from None
     except IsADirectoryError:

@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""replace-picture: put a new image on a deck's slide in place of the old one, in a new deck."""
+
+import os
+import sys
+
+# Never write __pycache__, here or anywhere a deck is kept.
+sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from slidetools.replace_picture import main  # noqa: E402
+
+sys.exit(main())

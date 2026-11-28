@@ -1,0 +1,570 @@
+"""replace-picture as a user runs it, against a stand-in rsvg-convert: what it writes, what it
+prints, what it refuses, and what it never does."""
+
+import hashlib
+import os
+import subprocess
+import sys
+import unicodedata
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from slidetools import replace_picture as command
+from slidetools.deck import read_deck
+from slidetools.replace_picture import main
+from tests.deckkit import deck_parts, jpeg, picture, png, svg, tiff, write_zip
+
+ROOT = Path(__file__).resolve().parents[2]
+PROGRAM = ROOT / "replace-picture"
+SVG_EXT = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
+SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+
+SLIDES = [
+    {"texts": ["Herding Cats"], "notes": "Cover"},
+    {"texts": ["Figure 1.1", "A cat"], "pictures": 1, "notes": "ALT TEXT: A cat, sitting."},
+    {"texts": ["Figure 1.10", "Another cat"], "pictures": 1, "notes": "ALT TEXT: Another cat."},
+    {"texts": ["Two pictures"], "pictures": 2, "notes": "ALT TEXT: Two cats."},
+    {"texts": ["No picture"], "notes": "Nothing"},
+]
+
+
+def _deck(folder, parts=None):
+    folder.mkdir(parents=True, exist_ok=True)
+    return write_zip(folder / "deck.pptx", parts or deck_parts(SLIDES))
+
+
+def _parts(path):
+    with zipfile.ZipFile(path) as archive:
+        return {info.filename: archive.read(info) for info in archive.infolist()}
+
+
+def _names(path):
+    with zipfile.ZipFile(path) as archive:
+        return archive.namelist()
+
+
+def _run(capsys, *argv):
+    code = main([str(a) for a in argv])
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+@pytest.fixture
+def book(tmp_path):
+    """A deck, an SVG, its PNG fallback, a JPEG and a TIFF, in one folder."""
+    folder = tmp_path / "work"
+    deck = _deck(folder)
+    files = {"deck": deck, "out": folder / "new.pptx"}
+    for name, data in (
+        ("svg", svg("800", "600")),
+        ("fallback", png(40, 30)),
+        ("jpeg", jpeg(300, 600)),
+        ("tiff", tiff(1200, 900)),
+        ("gif", b"GIF89a not really"),
+    ):
+        files[name] = folder / f"image.{name}"
+        files[name].write_bytes(data)
+    return files
+
+
+def _unchanged_apart_from(old, new, changed, removed, added):
+    """Every part of `old` but `changed` and `removed` is in `new` with the same bytes and in
+    the same order, and `new` has exactly the parts `added` besides."""
+    old_parts, new_parts = _parts(old), _parts(new)
+    kept = [n for n in _names(old) if n not in removed]
+    assert _names(new) == kept + added
+    for name in kept:
+        if name not in changed:
+            assert new_parts[name] == old_parts[name], name
+    return old_parts, new_parts
+
+
+def test_puts_an_svg_with_its_fallback_in_place_of_a_png_changing_nothing_else(book, capsys):
+    code, out, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--fallback", book["fallback"],
+        "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    old, new = _unchanged_apart_from(
+        book["deck"],
+        book["out"],
+        changed={"[Content_Types].xml", "ppt/slides/slide2.xml", "ppt/slides/_rels/slide2.xml.rels"},
+        removed={"ppt/media/image1.png"},
+        added=["ppt/media/image5.png", "ppt/media/image6.svg"],
+    )
+    assert new["ppt/media/image5.png"] == book["fallback"].read_bytes()
+    assert new["ppt/media/image6.svg"] == book["svg"].read_bytes()
+    slide = new["ppt/slides/slide2.xml"].decode()
+    assert (
+        f'<a:blip r:embed="rId11"><a:extLst><a:ext uri="{SVG_EXT}"><asvg:svgBlip xmlns:asvg="{SVG_NS}"'
+        ' r:embed="rId12"/></a:ext></a:extLst></a:blip>'
+    ) in slide
+    assert slide.replace(slide[slide.index("<a:blip"):slide.index("</a:blip>") + 9], "") == (
+        old["ppt/slides/slide2.xml"].decode().replace('<a:blip r:embed="rId10"/>', "")
+    )
+    rels = new["ppt/slides/_rels/slide2.xml.rels"].decode()
+    assert 'Id="rId10"' not in rels
+    assert 'Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image5.png"' in rels
+    assert 'Id="rId12" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image6.svg"' in rels
+    assert '<Default Extension="svg" ContentType="image/svg+xml"/>' in new["[Content_Types].xml"].decode()
+    assert out.splitlines() == [
+        f"Deck {book['deck']}: slide 2 (“Figure 1.1”), picture 1 of 1 (ppt/media/image1.png)",
+        "Old frame: 10.16 × 7.62 cm at 2.54, 2.54 cm",
+        f"New image: {book['svg']} (SVG, 800 × 600), PNG fallback {book['fallback']} (40 × 30 px)",
+        "Placed: 10.16 × 7.62 cm at 2.54, 2.54 cm, fitted inside the old frame",
+        "Dropped ppt/media/image1.png: nothing else in the deck uses it",
+        f"Wrote {book['out']}",
+    ]
+
+
+def test_renders_the_fallback_with_rsvg_convert_at_300_dpi_when_none_is_given(book, capsys, stubs):
+    code, out, _ = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    assert code == 0
+    [call] = stubs.calls("rsvg-convert")
+    assert call[:8] == ["-w", "1200", "-h", "900", "-a", "-f", "png", "-o"]
+    assert call[8].endswith("/fallback.png") and call[9] == str(book["svg"].resolve())
+    assert _parts(book["out"])["ppt/media/image5.png"] == png(12, 9)
+    assert "PNG fallback rendered by rsvg-convert (12 × 9 px)" in out
+
+
+def test_an_image_whose_name_starts_with_a_dash_reaches_the_renderer_as_a_full_path(
+    book, capsys, stubs, monkeypatch
+):
+    monkeypatch.chdir(book["svg"].parent)
+    os.rename(book["svg"], "-x.svg")
+    code, _, _ = _run(capsys, book["deck"], "--slide", 2, "--image=-x.svg", "--out", book["out"])
+    assert code == 0
+    assert stubs.calls("rsvg-convert")[0][-1] == str(book["svg"].parent.resolve() / "-x.svg")
+
+
+def test_refuses_an_svg_with_no_fallback_and_no_renderer_naming_both_ways_out(book, capsys, no_renderer):
+    code, out, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    assert (code, out) == (1, "")
+    assert err == (
+        "replace-picture: an SVG needs a PNG fallback for programs that cannot show SVG: give one"
+        " with --fallback PNG, or install rsvg-convert to make it (brew install librsvg)\n"
+    )
+    assert not book["out"].exists()
+
+
+def test_refuses_when_the_renderer_fails_and_writes_nothing(book, capsys, stubs):
+    stubs.answer("rsvg-convert", "exit", 1)
+    stubs.answer("rsvg-convert", "stderr", "Error reading SVG: XML parse error\nmore\n")
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    assert code == 1
+    assert err == (
+        "replace-picture: rsvg-convert could not make the PNG fallback (exit 1: Error reading SVG:"
+        " XML parse error); give one with --fallback PNG\n"
+    )
+    assert sorted(p.name for p in book["out"].parent.iterdir()) == sorted(
+        ["deck.pptx", "image.svg", "image.fallback", "image.jpeg", "image.tiff", "image.gif"]
+    )
+
+
+def test_refuses_when_the_renderer_takes_too_long(book, capsys, stubs, monkeypatch):
+    monkeypatch.setattr(command, "RENDER_SECONDS", 0.2)
+    stubs.answer("rsvg-convert", "hang", "")
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    assert code == 1
+    assert err == (
+        "replace-picture: rsvg-convert took longer than 0.2 seconds to make the PNG fallback and"
+        " was stopped; give one with --fallback PNG\n"
+    )
+    assert not book["out"].exists()
+
+
+def test_refuses_when_the_renderer_makes_something_that_is_not_a_png(book, capsys, stubs):
+    stubs.answer("rsvg-convert", "png", b"not a png")
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    assert (code, err) == (
+        1, "replace-picture: rsvg-convert did not make a PNG; give one with --fallback PNG\n"
+    )
+
+
+def test_fits_a_portrait_jpeg_into_a_landscape_frame_and_gives_its_dpi(book, capsys):
+    code, out, _ = _run(capsys, book["deck"], "--title", "Figure 1.1", "--image", book["jpeg"], "--out", book["out"])
+    assert code == 0
+    slide = _parts(book["out"])["ppt/slides/slide2.xml"].decode()
+    assert '<a:off x="2057400" y="914400"/><a:ext cx="1371600" cy="2743200"/>' in slide
+    assert f"New image: {book['jpeg']} (JPEG, 300 × 600 px, 200 dpi at the placed size)" in out
+    assert "Placed: 3.81 × 7.62 cm at 5.72, 2.54 cm, fitted inside the old frame" in out
+    assert '<Default Extension="jpeg" ContentType="image/jpeg"/>' in _parts(book["out"])[
+        "[Content_Types].xml"
+    ].decode()
+
+
+def test_puts_in_a_tiff_with_its_content_type(book, capsys):
+    code, _, _ = _run(capsys, book["deck"], "--slide", 3, "--image", book["tiff"], "--out", book["out"])
+    assert code == 0
+    parts = _parts(book["out"])
+    assert parts["ppt/media/image5.tiff"] == book["tiff"].read_bytes()
+    assert '<Default Extension="tiff" ContentType="image/tiff"/>' in parts["[Content_Types].xml"].decode()
+
+
+def test_the_new_deck_reads_back_with_the_same_slides_text_and_notes(book, capsys):
+    _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--fallback", book["fallback"], "--out", book["out"])
+    old, new = read_deck(book["deck"]), read_deck(book["out"])
+    assert [(s.text, s.notes, s.pictures) for s in new.slides] == [
+        (s.text, s.notes, s.pictures) for s in old.slides
+    ]
+
+
+def test_with_two_pictures_picture_k_replaces_only_the_kth(book, capsys):
+    code, _, _ = _run(capsys, book["deck"], "--slide", 4, "--picture", 2, "--image", book["jpeg"], "--out", book["out"])
+    assert code == 0
+    slide = _parts(book["out"])["ppt/slides/slide4.xml"].decode()
+    second = slide.split("</p:pic>")[1]
+    assert picture(3, "rId10") in slide
+    assert 'r:embed="rId12"' in second and 'r:embed="rId11"' not in slide
+    assert 'Id="rId11"' not in _parts(book["out"])["ppt/slides/_rels/slide4.xml.rels"].decode()
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["--slide", "5"], "slide 5 (“No picture”) has no picture"),
+        (["--slide", "4"], "slide 4 (“Two pictures”) has 2 pictures: say which with --picture 1 to 2"),
+        (["--slide", "4", "--picture", "3"], "slide 4 (“Two pictures”) has 2 pictures, not 3"),
+        (["--slide", "9"], "the deck has 5 slides, not 9"),
+        (["--title", "Figure 1"], "2 slides have titles starting “Figure 1”: 2, 3; use --slide"),
+        (["--title", "Figure 9"], "no slide has a title starting “Figure 9”"),
+    ],
+)
+def test_refuses_when_the_slide_or_picture_is_not_exactly_one(book, capsys, argv, message):
+    code, out, err = _run(capsys, book["deck"], *argv, "--image", book["jpeg"], "--out", book["out"])
+    assert (code, out, err) == (1, "", f"replace-picture: {message}\n")
+    assert not book["out"].exists()
+
+
+def test_an_exact_title_wins_over_titles_that_only_start_with_it(book, capsys):
+    code, out, _ = _run(capsys, book["deck"], "--title", "Figure 1.1", "--image", book["jpeg"], "--out", book["out"])
+    assert code == 0 and "slide 2 (“Figure 1.1”)" in out
+
+
+def test_never_writes_over_an_existing_file_or_the_deck(book, capsys):
+    book["out"].write_bytes(b"precious")
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['out']} already exists: give a new name with --out\n")
+    assert book["out"].read_bytes() == b"precious"
+    before = hashlib.sha256(book["deck"].read_bytes()).hexdigest()
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["deck"])
+    assert code == 1 and "already exists" in err
+    assert hashlib.sha256(book["deck"].read_bytes()).hexdigest() == before
+
+
+def test_refuses_an_out_file_in_a_folder_that_does_not_exist(book, capsys):
+    out = book["out"].parent / "no such folder" / "new.pptx"
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", out)
+    assert (code, err) == (1, f"replace-picture: {out.parent}: no such folder for --out\n")
+
+
+def test_leaves_the_deck_and_the_images_as_they_were(book, capsys, stubs):
+    def digests():
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in book["deck"].parent.iterdir()}
+
+    before = digests()
+    _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    after = digests()
+    del after["new.pptx"]
+    assert after == before
+
+
+def test_dry_run_says_what_it_would_do_and_writes_and_renders_nothing(book, capsys, stubs):
+    before = sorted(book["deck"].parent.iterdir())
+    code, out, _ = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"], "--dry-run")
+    assert code == 0
+    assert sorted(book["deck"].parent.iterdir()) == before
+    assert stubs.calls("rsvg-convert") == []
+    assert out.splitlines()[2:] == [
+        (f"New image: {book['svg']} (SVG, 800 × 600), PNG fallback to be rendered by rsvg-convert"
+        " at 1200 × 900 px"),
+        "Placed: 10.16 × 7.62 cm at 2.54, 2.54 cm, fitted inside the old frame",
+        "Would drop ppt/media/image1.png: nothing else in the deck uses it",
+        f"Dry run: nothing written; would write {book['out']}",
+    ]
+
+
+def test_dry_run_still_refuses_an_svg_when_there_is_no_way_to_a_fallback(book, capsys, no_renderer):
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"], "--dry-run")
+    assert code == 1 and "brew install librsvg" in err
+
+
+def test_keeps_an_old_image_another_slide_still_uses(tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    rels = parts["ppt/slides/_rels/slide3.xml.rels"].decode().replace("image2.png", "image1.png")
+    parts["ppt/slides/_rels/slide3.xml.rels"] = rels.encode()
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, out, _ = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert code == 0
+    assert "ppt/media/image1.png" in _names(tmp_path / "w" / "n.pptx")
+    assert "Kept ppt/media/image1.png: another part of the deck uses it" in out
+
+
+def test_replacing_an_svg_picture_drops_the_old_svg_and_its_fallback(tmp_path, capsys):
+    slides = [dict(SLIDES[1], picture_xml=picture(4, "rId10").replace(
+        '<a:blip r:embed="rId10"/>',
+        f'<a:blip r:embed="rId10"><a:extLst><a:ext uri="{SVG_EXT}"><asvg:svgBlip xmlns:asvg="{SVG_NS}"'
+        ' r:embed="rId11"/></a:ext></a:extLst></a:blip>',
+    ), rels=[("rId10", "image", "../media/image1.png"), ("rId11", "image", "../media/image2.svg")])]
+    parts = deck_parts(slides)
+    parts["ppt/media/image1.png"] = png()
+    parts["ppt/media/image2.svg"] = svg()
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, _out, _ = _run(capsys, deck, "--slide", 1, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert code == 0
+    names = _names(tmp_path / "w" / "n.pptx")
+    assert "ppt/media/image1.png" not in names and "ppt/media/image2.svg" not in names
+    rels = _parts(tmp_path / "w" / "n.pptx")["ppt/slides/_rels/slide1.xml.rels"].decode()
+    assert 'Id="rId10"' not in rels and 'Id="rId11"' not in rels
+    assert "svgBlip" not in _parts(tmp_path / "w" / "n.pptx")["ppt/slides/slide1.xml"].decode()
+
+
+def test_refuses_a_linked_picture(tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    slide = parts["ppt/slides/slide2.xml"].decode().replace('r:embed="rId10"', 'r:link="rId10"')
+    parts["ppt/slides/slide2.xml"] = slide.encode()
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, _, err = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert (code, err) == (
+        1, ("replace-picture: slide 2, picture 1: the picture is linked to a file outside the deck,"
+        " not held in it\n")
+    )
+
+
+def test_refuses_a_slide_whose_xml_uses_other_prefixes(tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    xml = parts["ppt/slides/slide2.xml"]
+    parts["ppt/slides/slide2.xml"] = (
+        xml.replace(b'xmlns:a="', b'xmlns:d="').replace(b"<a:", b"<d:").replace(b"</a:", b"</d:")
+    )
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, _, err = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert code == 1 and "uses XML prefixes this command does not edit" in err
+
+
+@pytest.mark.parametrize(
+    "image, message",
+    [
+        ("gif", "{gif}: not a PNG, JPEG, TIFF or SVG image"),
+        ("missing", "{missing}: no such file"),
+    ],
+)
+def test_refuses_an_image_it_cannot_use(book, capsys, image, message):
+    book["missing"] = book["deck"].parent / "gone.png"
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book[image], "--out", book["out"])
+    assert (code, err) == (1, "replace-picture: " + message.format(**book) + "\n")
+
+
+def test_refuses_an_image_whose_size_cannot_be_read(book, capsys):
+    book["svg"].write_bytes(svg(None, None))
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--fallback", book["fallback"], "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['svg']}: cannot read the image's size\n")
+
+
+def test_refuses_a_fallback_that_is_not_a_png(book, capsys):
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--fallback", book["jpeg"], "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['jpeg']}: the fallback must be a PNG image\n")
+
+
+def test_refuses_a_missing_deck_or_one_that_is_not_a_deck(book, capsys):
+    code, _, err = _run(capsys, book["deck"].parent / "gone.pptx", "--slide", 2, "--image", book["jpeg"], "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['deck'].parent / 'gone.pptx'}: no such file\n")
+    code, _, err = _run(capsys, book["gif"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['gif']}: not a PowerPoint deck (it is not a zip archive)\n")
+
+
+@pytest.mark.parametrize(
+    "argv, wanted",
+    [
+        (["d.pptx", "--image", "i.png", "--out", "n.pptx"], "one of the arguments --slide --title is required"),
+        (["d.pptx", "--slide", "1", "--title", "x", "--image", "i.png", "--out", "n.pptx"], "not allowed with"),
+        (["d.pptx", "--slide", "0", "--image", "i.png", "--out", "n.pptx"], "--slide: must be 1 or more"),
+        (["d.pptx", "--slide", "1", "--picture", "0", "--image", "i.png", "--out", "n.pptx"], "--picture: must be 1 or more"),
+        (["d.pptx", "--slide", "one", "--image", "i.png", "--out", "n.pptx"], "--slide: must be 1 or more"),
+        (["d.pptx", "--slide", "1", "--image", "i.png"], "the following arguments are required: --out"),
+    ],
+)
+def test_bad_arguments_exit_2_with_usage(capsys, argv, wanted):
+    code, out, err = _run(capsys, *argv)
+    assert (code, out) == (2, "")
+    assert err.startswith("usage: replace-picture") and wanted in err
+
+
+def test_a_fallback_for_an_image_that_is_not_an_svg_is_a_bad_argument(book, capsys):
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--fallback", book["fallback"], "--out", book["out"])
+    assert (code, err) == (2, "replace-picture: --fallback is only for an SVG image\n")
+
+
+def test_help_says_what_it_does(capsys):
+    code, out, _ = _run(capsys, "--help")
+    assert code == 0 and out.startswith("usage: replace-picture")
+    assert "never over DECK.pptx or any existing file" in " ".join(out.split())
+
+
+def test_a_failure_while_putting_the_file_in_place_leaves_nothing_behind(book, capsys, monkeypatch):
+    def taken(source, target):
+        raise FileExistsError(target)
+
+    monkeypatch.setattr(command.os, "link", taken)
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['out']} already exists: give a new name with --out\n")
+    assert sorted(p.name for p in book["out"].parent.iterdir()) == sorted(
+        ["deck.pptx", "image.svg", "image.fallback", "image.jpeg", "image.tiff", "image.gif"]
+    )
+
+
+def test_where_hard_links_are_not_allowed_it_still_writes_only_a_new_file(book, capsys, monkeypatch):
+    def refused(source, target):
+        raise PermissionError(target)
+
+    monkeypatch.setattr(command.os, "link", refused)
+    code, _, _ = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"])
+    assert code == 0
+    assert sorted(p.name for p in book["out"].parent.iterdir()) == sorted(
+        ["deck.pptx", "image.svg", "image.fallback", "image.jpeg", "image.tiff", "image.gif", "new.pptx"]
+    )
+    assert read_deck(book["out"]).slides[1].pictures == 1
+
+
+def test_odd_file_names_are_data(book, capsys, stubs):
+    odd = book["svg"].parent / unicodedata.normalize("NFD", 'Café "$HOME" `x` \\ <script>\n.svg')
+    os.rename(book["svg"], odd)
+    out_file = book["out"].parent / "new $(touch pwned) ’.pptx"
+    code, _out, _ = _run(capsys, book["deck"], "--slide", 2, "--image", odd, "--out", out_file)
+    assert code == 0 and out_file.exists()
+    assert not (book["out"].parent / "pwned").exists() and not Path("pwned").exists()
+    assert stubs.calls("rsvg-convert")[0][-2:] == str(odd.resolve()).split("\n")
+
+
+def _program(*argv, cwd, env=None):
+    return subprocess.run(
+        [sys.executable, str(PROGRAM), *map(str, argv)], check=False, capture_output=True,
+        text=True, cwd=cwd, env=env or {"PATH": "/usr/bin:/bin", "HOME": str(cwd)},
+    )
+
+
+def test_runs_as_a_program_and_writes_the_new_deck(book):
+    done = _program(book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"], cwd=book["deck"].parent)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout.splitlines()[-1] == f"Wrote {book['out']}"
+
+
+def test_runs_as_a_program_and_refuses_without_a_traceback(tmp_path):
+    done = _program("gone.pptx", "--slide", 1, "--image", "x.png", "--out", "n.pptx", cwd=tmp_path)
+    assert (done.returncode, done.stdout, done.stderr) == (1, "", "replace-picture: gone.pptx: no such file\n")
+
+
+def test_the_program_file_starts_with_the_env_python_line_and_is_executable():
+    assert PROGRAM.read_text().startswith("#!/usr/bin/env python3\n")
+    assert os.access(PROGRAM, os.X_OK)
+
+
+def test_refuses_a_picture_with_no_position_of_its_own(tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    xml = parts["ppt/slides/slide2.xml"].decode()
+    start, end = xml.index("<a:xfrm>"), xml.index("</a:xfrm>") + len("</a:xfrm>")
+    parts["ppt/slides/slide2.xml"] = (xml[:start] + xml[end:]).encode()
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, _, err = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert (code, err) == (
+        1, ("replace-picture: slide 2, picture 1: the picture has no position of its own (it takes"
+        " it from the slide's layout)\n")
+    )
+
+
+def test_an_old_image_missing_from_the_deck_is_neither_dropped_nor_kept(tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    del parts["ppt/media/image1.png"]
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, out, _ = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert code == 0 and "Dropped" not in out and "Kept" not in out
+
+
+def test_a_png_into_a_deck_that_knows_png_leaves_the_content_types_as_they_were(book, capsys):
+    code, _, _ = _run(capsys, book["deck"], "--slide", 2, "--image", book["fallback"], "--out", book["out"])
+    assert code == 0
+    assert _parts(book["out"])["[Content_Types].xml"] == _parts(book["deck"])["[Content_Types].xml"]
+
+
+def test_refuses_an_image_that_is_a_folder(book, capsys):
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["deck"].parent, "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['deck'].parent}: a folder, not an image\n")
+
+
+def test_a_title_start_matching_one_slide_finds_it(book, capsys):
+    code, out, _ = _run(capsys, book["deck"], "--title", "Two", "--picture", 1, "--image", book["jpeg"], "--out", book["out"])
+    assert code == 0 and "slide 4 (“Two pictures”), picture 1 of 2" in out
+
+
+def test_a_hyperlink_on_the_slide_is_kept(tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    rels = parts["ppt/slides/_rels/slide2.xml.rels"].decode().replace(
+        "</Relationships>",
+        '<Relationship Id="rId5" Type="x/hyperlink" Target="https://a.example/" TargetMode="External"/>'
+        "</Relationships>",
+    )
+    parts["ppt/slides/_rels/slide2.xml.rels"] = rels.encode()
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, _, _ = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert code == 0
+    assert 'Id="rId5"' in _parts(tmp_path / "w" / "n.pptx")["ppt/slides/_rels/slide2.xml.rels"].decode()
+
+
+def test_refuses_when_the_renderer_cannot_be_started(book, capsys, stubs, monkeypatch):
+    def cannot(*args, **kwargs):
+        raise PermissionError("Permission denied")
+
+    monkeypatch.setattr(command.subprocess, "run", cannot)
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    assert (code, err) == (
+        1, ("replace-picture: rsvg-convert could not be run (Permission denied); give one with"
+        " --fallback PNG\n")
+    )
+
+
+def test_refuses_when_the_renderer_succeeds_but_writes_no_file(book, capsys, stubs, monkeypatch):
+    monkeypatch.setattr(
+        command.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, b"", b"")
+    )
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["svg"], "--out", book["out"])
+    assert (code, err) == (
+        1, "replace-picture: rsvg-convert did not make a PNG; give one with --fallback PNG\n"
+    )
+
+
+def test_where_hard_links_are_not_allowed_a_file_appearing_meanwhile_is_not_written_over(
+    book, capsys, monkeypatch
+):
+    def appears(source, target):
+        Path(target).write_bytes(b"someone else's")
+        raise PermissionError(target)
+
+    monkeypatch.setattr(command.os, "link", appears)
+    code, _, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"])
+    assert (code, err) == (1, f"replace-picture: {book['out']} already exists: give a new name with --out\n")
+    assert book["out"].read_bytes() == b"someone else's"
+    assert not [p for p in book["out"].parent.iterdir() if p.name.startswith(".replace-picture-")]
+
+
+def test_an_external_link_that_looks_like_the_old_image_does_not_keep_it(tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    rels = parts["ppt/slides/_rels/slide5.xml.rels"].decode().replace(
+        "</Relationships>",
+        '<Relationship Id="rId7" Type="x/image" Target="../media/image1.png" TargetMode="External"/>'
+        "</Relationships>",
+    )
+    parts["ppt/slides/_rels/slide5.xml.rels"] = rels.encode()
+    deck = _deck(tmp_path / "w", parts)
+    (tmp_path / "w" / "a.jpeg").write_bytes(jpeg())
+    code, out, _ = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
+    assert code == 0
+    assert "Dropped ppt/media/image1.png: nothing else in the deck uses it" in out

@@ -235,3 +235,36 @@ def make_docx(path, paragraphs):
             "word/document.xml": document.encode("utf-8"),
         },
     )
+
+
+def jpeg(width=4, height=3, progressive=False):
+    """The header of a JPEG of `width` x `height`: enough for its size to be read."""
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    dht = b"\xff\xc4" + struct.pack(">H", 5) + b"\x00\x00\x00"
+    sof = (b"\xff\xc2" if progressive else b"\xff\xc0") + struct.pack(
+        ">HBHHB", 17, 8, height, width, 3
+    ) + b"\x01\x11\x00\x02\x11\x01\x03\x11\x01"
+    return b"\xff\xd8" + app0 + dht + sof + b"\xff\xd9"
+
+
+def tiff(width=5, height=7, big_endian=False, long_values=False):
+    """A TIFF header with one directory giving `width` and `height`."""
+    order = ">" if big_endian else "<"
+    kind, pack = (4, "I") if long_values else (3, "H")
+    entries = b""
+    for tag, value in ((256, width), (257, height)):
+        field = struct.pack(order + pack, value).ljust(4, b"\x00")
+        entries += struct.pack(order + "HHI", tag, kind, 1) + field
+    head = (b"MM\x00*" if big_endian else b"II*\x00") + struct.pack(order + "I", 8)
+    return head + struct.pack(order + "H", 2) + entries + struct.pack(order + "I", 0)
+
+
+def svg(width="800", height="600", view_box=None, prolog='<?xml version="1.0"?>\n<!-- x -->\n'):
+    attrs = "".join(
+        f' {name}="{value}"'
+        for name, value in (("width", width), ("height", height), ("viewBox", view_box))
+        if value is not None
+    )
+    return (
+        f'{prolog}<svg xmlns="http://www.w3.org/2000/svg"{attrs}><rect width="10" height="10"/></svg>'
+    ).encode()

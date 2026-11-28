@@ -1,0 +1,21 @@
+#!/bin/sh
+# Stand-in for rsvg-convert (librsvg), linked onto a test's PATH by tests/conftest.py.
+# It finds the test's folder in $SLIDETOOLS_STUB_DIR and, there:
+#   appends its arguments, one to a line, then "---", to rsvg-convert.args;
+#   if rsvg-convert.exit exists, prints rsvg-convert.stderr (if any) on stderr and exits with that code;
+#   if rsvg-convert.hang exists, waits (for the timeout test; the command kills it);
+#   otherwise copies rsvg-convert.png to the file after -o.
+dir="${SLIDETOOLS_STUB_DIR:?the stand-in needs SLIDETOOLS_STUB_DIR}"
+for arg in "$@"; do printf '%s\n' "$arg" >> "$dir/rsvg-convert.args"; done
+echo --- >> "$dir/rsvg-convert.args"
+if [ -f "$dir/rsvg-convert.exit" ]; then
+  [ -f "$dir/rsvg-convert.stderr" ] && cat "$dir/rsvg-convert.stderr" >&2
+  exit "$(cat "$dir/rsvg-convert.exit")"
+fi
+if [ -f "$dir/rsvg-convert.hang" ]; then exec sleep 30; fi
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o|--output) out="$2"; shift ;; esac
+  shift
+done
+cp "$dir/rsvg-convert.png" "$out"
