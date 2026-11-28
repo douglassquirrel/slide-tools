@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""check-deck: check one or two PowerPoint decks against a Word manuscript. Reads only."""
+
+import os
+import sys
+
+# Never write __pycache__, here or anywhere a deck is kept.
+sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from slidetools.check_deck import main  # noqa: E402
+
+sys.exit(main())

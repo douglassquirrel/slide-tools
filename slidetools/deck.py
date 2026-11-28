@@ -1,0 +1,130 @@
+"""Reads a PowerPoint deck (.pptx): its slides in order, their text, title, pictures and notes."""
+
+import posixpath
+import xml.etree.ElementTree as ET
+import zipfile
+
+P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+
+
+class DeckError(Exception):
+    """The file cannot be read as a deck; the message says why, in plain words."""
+
+
+class Slide:
+    def __init__(self, number, part, text, pictures=0, notes=""):
+        self.number = number  # 1 for the first slide in the deck's order
+        self.part = part  # its name in the zip, like ppt/slides/slide3.xml
+        self.text = text
+        self.pictures = pictures  # how many p:pic elements it holds, groups included
+        self.notes = notes  # the text of its notes slide's body placeholder
+        self.title = next((line.strip() for line in text.split("\n") if line.strip()), "")
+
+
+class Deck:
+    def __init__(self, path, slides, title=""):
+        self.path = path
+        self.slides = slides
+        self.title = title  # the title property, dc:title in docProps/core.xml
+
+
+def read_deck(path):
+    parts = read_parts(path)
+    presentation = "ppt/presentation.xml"
+    if presentation not in parts:
+        raise DeckError(f"{path}: not a PowerPoint deck (it has no {presentation})")
+    targets = relationships(parts, presentation, path)
+    slides = []
+    for number, slide_id in enumerate(parse(parts, presentation, path).iter(f"{P}sldId"), 1):
+        part = targets.get(slide_id.get(f"{R}id"))
+        if part not in parts:
+            raise DeckError(f"{path}: slide {number} names {part}, which is not in the deck")
+        root = parse(parts, part, path)
+        pictures = sum(1 for _ in root.iter(f"{P}pic"))
+        notes = _notes(parts, part, path)
+        slides.append(Slide(number, part, shape_text(root), pictures, notes))
+    return Deck(path, slides, _title(parts, path))
+
+
+def read_parts(path):
+    """Every entry of the zip at `path`: name -> bytes."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return {name: archive.read(name) for name in archive.namelist()}
+    except FileNotFoundError:
+        raise DeckError(f"{path}: no such file") from None
+    except IsADirectoryError:
+        raise DeckError(f"{path}: a folder, not a PowerPoint deck") from None
+    except (zipfile.BadZipFile, zipfile.LargeZipFile):
+        raise DeckError(f"{path}: not a PowerPoint deck (it is not a zip archive)") from None
+
+
+def parse(parts, part, path):
+    try:
+        return ET.fromstring(parts[part])
+    except ET.ParseError as error:
+        raise DeckError(f"{path}: {part} is not well-formed XML ({error})") from None
+
+
+def _notes(parts, part, path):
+    if rels_name(part) not in parts:
+        return ""
+    for rel in parse(parts, rels_name(part), path).iter(f"{REL}Relationship"):
+        if rel.get("Type", "").endswith("/notesSlide"):
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(part), rel.get("Target")))
+            if target not in parts:
+                return ""
+            root = parse(parts, target, path)
+            for shape in root.iter(f"{P}sp"):
+                placeholder = shape.find(f"{P}nvSpPr/{P}nvPr/{P}ph")
+                if placeholder is not None and placeholder.get("type") == "body":
+                    return shape_text(shape)
+    return ""
+
+
+def _title(parts, path):
+    core = "docProps/core.xml"
+    if core not in parts:
+        return ""
+    found = parse(parts, core, path).find("{http://purl.org/dc/elements/1.1/}title")
+    return (found.text or "") if found is not None else ""
+
+
+def rels_name(part):
+    folder, name = posixpath.split(part)
+    return posixpath.join(folder, "_rels", name + ".rels")
+
+
+def relationships(parts, part, path):
+    """The relationships of `part`: id -> the part it targets, as a name in the zip."""
+    name = rels_name(part)
+    if name not in parts:
+        return {}
+    folder = posixpath.dirname(part)
+    out = {}
+    for rel in parse(parts, name, path).iter(f"{REL}Relationship"):
+        if rel.get("TargetMode") == "External":
+            continue
+        out[rel.get("Id")] = posixpath.normpath(posixpath.join(folder, rel.get("Target")))
+    return out
+
+
+def shape_text(root):
+    """The text of every text shape under `root`, in order, a paragraph to a line."""
+    return "\n".join(_body_text(body) for body in root.iter(f"{P}txBody"))
+
+
+def _body_text(body):
+    lines = []
+    for paragraph in body.iter(f"{A}p"):
+        pieces = []
+        for child in paragraph.iter():
+            if child.tag in (f"{A}t",):
+                pieces.append(child.text or "")
+            elif child.tag == f"{A}br":
+                pieces.append("\n")
+        lines.append("".join(pieces))
+    return "\n".join(lines)

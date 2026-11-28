@@ -1,0 +1,206 @@
+"""The checks check-deck makes, on an invented book spoiled one way at a time."""
+
+from slidetools.deck import read_deck
+from slidetools.deckcheck import check
+from slidetools.manuscript import read_manuscript
+from slidetools.settings import load_settings
+from tests import samples
+from tests.samples import colour_slides, slides, spoiled, write_book
+
+
+def _run(tmp_path, decks=("grey", "colour"), **book):
+    paths = write_book(tmp_path / "book", **book)
+    report = check(
+        [read_deck(paths[name]) for name in decks],
+        read_manuscript(paths["manuscript"]),
+        load_settings(paths["settings"]),
+        manuscript_name=paths["manuscript"],
+    )
+    return report, paths
+
+
+def _fails(report):
+    return [line for line in report.lines if line.startswith("FAIL")]
+
+
+def test_the_good_book_passes_with_every_check_listed(tmp_path):
+    report, paths = _run(tmp_path)
+    g, c = paths["grey"], paths["colour"]
+
+    def deck(d, cover):
+        out = [
+            f"NOTE {d}: 6 slides, 0.0 MB",
+            f'OK   {d}: title property contains "Herding Cats"',
+            f'OK   {d}: slide 1 contains "Herding Cats"',
+        ]
+        for n, fig in ((2, "1.1"), (3, "2.1")):
+            out += [
+                f"OK   {d} slide {n}, Figure {fig}: caption as in the manuscript",
+                f"OK   {d} slide {n}, Figure {fig}: credit line as in the manuscript",
+                f"OK   {d} slide {n}, Figure {fig}: picture placed",
+                f"OK   {d} slide {n}, Figure {fig}: alt text in the notes (20 characters or more)",
+            ]
+        t = "Table 2.1 - Row 1 Image"
+        out += [
+            f"OK   {d} slide 4, {t}: picture placed",
+            f"OK   {d} slide 4, {t}: alt text in the notes (20 characters or more)",
+        ]
+        for n, ch, url in ((5, 1, "https://cats.example/1"), (6, 2, "https://cats.example/2?v=“x”")):
+            out += [
+                f"OK   {d} slide {n}, QR code {ch}.1: alt text in the notes (20 characters or more)",
+                (f"OK   {d} slide {n}, QR code {ch}.1: slide and notes carry chapter {ch}'s address"
+                f" ({url})"),
+                f"OK   {d} slide {n}, QR code {ch}.1: no placeholder in the notes",
+                f"OK   {d} slide {n}, QR code {ch}.1: picture placed",
+            ]
+        out.append(f"OK   {d}: every figure in the manuscript has a slide (2)")
+        return out
+
+    assert report.lines == (
+        [f"NOTE manuscript {paths['manuscript']}: 2 figures, 2 addresses"]
+        + deck(g, "grey")
+        + deck(c, "colour")
+        + [
+            "OK   both decks have the same number of slides (6)",
+            "OK   both decks' text and notes are the same apart from the colour words",
+        ]
+    )
+    assert (report.fails, report.result()) == (0, "RESULT: PASS")
+
+
+def test_a_caption_differing_by_one_word_fails_naming_the_manuscript_caption(tmp_path):
+    grey = spoiled(slides(), 1, texts=["Figure 1.1", "A cat ignoring a collie", "Photo by A. Painter, CC BY 4.0."])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert _fails(report) == [
+        (f"FAIL {paths['grey']} slide 2, Figure 1.1: caption as in the manuscript:"
+        " the slide lacks “A cat ignoring a sheepdog”")
+    ]
+    assert report.result() == "RESULT: 1 FAIL(S)"
+
+
+def test_a_missing_credit_fails(tmp_path):
+    grey = spoiled(slides(), 2, texts=["Figure 2.1", "The herding loop"])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert _fails(report) == [
+        (f"FAIL {paths['grey']} slide 3, Figure 2.1: credit line as in the manuscript:"
+        " the slide lacks “Diagram by the author.”")
+    ]
+
+
+def test_a_placeholder_credit_in_the_manuscript_is_a_note_not_a_fail(tmp_path):
+    manuscript = list(samples.MANUSCRIPT)
+    manuscript[9] = "[Credit: TKTKTK]"
+    settings = dict(samples.SETTINGS, figures=dict(samples.SETTINGS["figures"], placeholders=["TKTKTK"]))
+    report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript, settings=settings)
+    assert _fails(report) == []
+    assert (
+        f"NOTE {paths['grey']} slide 3, Figure 2.1: credit line as in the manuscript:"
+        " the slide lacks “TKTKTK”" in report.lines
+    )
+
+
+def test_empty_or_short_alt_text_fails(tmp_path):
+    grey = spoiled(spoiled(slides(), 1, notes="ALT TEXT:"), 3, notes="ALT TEXT: a cat")
+    grey = spoiled(grey, 2, notes="No marker here at all, but long enough.")
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    g = paths["grey"]
+    assert _fails(report) == [
+        f"FAIL {g} slide 2, Figure 1.1: alt text in the notes (20 characters or more): it is empty",
+        (f"FAIL {g} slide 3, Figure 2.1: alt text in the notes (20 characters or more):"
+        " no line holds “ALT TEXT:”"),
+        (f"FAIL {g} slide 4, Table 2.1 - Row 1 Image: alt text in the notes (20 characters or more):"
+        " it has only 5"),
+    ]
+
+
+def test_a_figure_slide_without_a_picture_is_a_note(tmp_path):
+    report, paths = _run(tmp_path, decks=("grey",), grey=spoiled(slides(), 1, pictures=0))
+    assert _fails(report) == []
+    assert f"NOTE {paths['grey']} slide 2, Figure 1.1: picture placed: there is none" in report.lines
+
+
+def test_a_qr_slide_with_another_chapters_address_fails(tmp_path):
+    grey = spoiled(slides(), 5, texts=["QR code 2.1", "https://cats.example/1"])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert _fails(report) == [
+        (f"FAIL {paths['grey']} slide 6, QR code 2.1: slide and notes carry chapter 2's address"
+        " (https://cats.example/2?v=“x”): the slide lacks it")
+    ]
+
+
+def test_a_qr_slide_for_a_chapter_with_no_address_fails(tmp_path):
+    grey = spoiled(slides(), 5, texts=["QR code 3.1", "https://cats.example/3"])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert (
+        f"FAIL {paths['grey']} slide 6, QR code 3.1: slide and notes carry chapter 3's address:"
+        " the manuscript has only 2 addresses" in _fails(report)
+    )
+
+
+def test_a_placeholder_left_in_qr_notes_fails(tmp_path):
+    grey = spoiled(slides(), 4, notes="ALT TEXT: QR code linking to https://cats.example/1 [URL to add]")
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert _fails(report) == [
+        f"FAIL {paths['grey']} slide 5, QR code 1.1: no placeholder in the notes: found “[URL to add]”"
+    ]
+
+
+def test_a_qr_slide_without_a_picture_is_a_note(tmp_path):
+    report, paths = _run(tmp_path, decks=("grey",), grey=spoiled(slides(), 4, pictures=0))
+    assert _fails(report) == []
+    assert f"NOTE {paths['grey']} slide 5, QR code 1.1: picture placed: there is none" in report.lines
+
+
+def test_a_named_picture_slide_without_a_picture_fails(tmp_path):
+    report, paths = _run(tmp_path, decks=("grey",), grey=spoiled(slides(), 3, pictures=0))
+    assert _fails(report) == [
+        f"FAIL {paths['grey']} slide 4, Table 2.1 - Row 1 Image: picture placed: there is none"
+    ]
+
+
+def test_a_manuscript_figure_with_no_slide_fails_naming_it(tmp_path):
+    report, paths = _run(tmp_path, decks=("grey",), grey=slides()[:2] + slides()[3:])
+    assert _fails(report) == [
+        f"FAIL {paths['grey']}: every figure in the manuscript has a slide (2): none for 2.1"
+    ]
+
+
+def test_a_figure_slide_with_no_figure_in_the_manuscript_fails(tmp_path):
+    grey = spoiled(slides(), 2, texts=["Figure 9.9", "The herding loop", "Diagram by the author."])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert _fails(report) == [
+        f"FAIL {paths['grey']} slide 3, Figure 9.9: in the manuscript: there is no Figure 9.9",
+        f"FAIL {paths['grey']}: every figure in the manuscript has a slide (2): none for 2.1",
+    ]
+
+
+def test_a_missing_title_fails_on_the_property_and_the_first_slide(tmp_path):
+    report, paths = _run(
+        tmp_path, decks=("grey",), grey=spoiled(slides(), 0, texts=["Herding Dogs"]), title="Art"
+    )
+    g = paths["grey"]
+    assert _fails(report) == [
+        f'FAIL {g}: title property contains "Herding Cats": it is “Art”',
+        f'FAIL {g}: slide 1 contains "Herding Cats"',
+    ]
+
+
+def test_two_decks_differing_in_one_slides_notes_beyond_the_colour_words_fail_naming_it(tmp_path):
+    colour = spoiled(colour_slides(), 3, notes="ALT TEXT: A small drawing of a dog in a box.")
+    report, _ = _run(tmp_path, colour=colour)
+    assert _fails(report) == [
+        "FAIL both decks' text and notes are the same apart from the colour words: slide 4 differs"
+    ]
+
+
+def test_two_decks_with_different_slide_counts_fail(tmp_path):
+    report, _ = _run(tmp_path, colour=colour_slides()[:5])
+    assert "FAIL both decks have the same number of slides: 6 and 5" in _fails(report)
+
+
+def test_checks_left_out_of_the_settings_are_not_made(tmp_path):
+    report, paths = _run(tmp_path, decks=("grey",), settings={})
+    assert report.lines == [
+        f"NOTE manuscript {paths['manuscript']}: 0 figures, 0 addresses",
+        f"NOTE {paths['grey']}: 6 slides, 0.0 MB",
+    ]
