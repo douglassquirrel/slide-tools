@@ -1,8 +1,10 @@
 """replace-picture as a user runs it, against a stand-in rsvg-convert: what it writes, what it
 prints, what it refuses, and what it never does."""
 
+import errno
 import hashlib
 import os
+import signal
 import subprocess
 import sys
 import unicodedata
@@ -14,7 +16,7 @@ import pytest
 from slidetools import replace_picture as command
 from slidetools.deck import read_deck
 from slidetools.replace_picture import main
-from tests.deckkit import deck_parts, jpeg, picture, png, svg, tiff, write_zip
+from tests.deckkit import deck_parts, jpeg, picture, picture_group, png, svg, tiff, write_zip
 
 ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "replace-picture"
@@ -568,3 +570,207 @@ def test_an_external_link_that_looks_like_the_old_image_does_not_keep_it(tmp_pat
     code, out, _ = _run(capsys, deck, "--slide", 2, "--image", tmp_path / "w" / "a.jpeg", "--out", tmp_path / "w" / "n.pptx")
     assert code == 0
     assert "Dropped ppt/media/image1.png: nothing else in the deck uses it" in out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("absolute_on_replaced_slide", [False, True])
+def test_an_absolute_and_relative_image_target_keep_the_shared_image(
+    book, capsys, absolute_on_replaced_slide,
+):
+    parts = _parts(book["deck"])
+    second = "ppt/slides/_rels/slide2.xml.rels"
+    third = "ppt/slides/_rels/slide3.xml.rels"
+    parts[third] = parts[third].replace(b"image2.png", b"image1.png")
+    absolute = second if absolute_on_replaced_slide else third
+    parts[absolute] = parts[absolute].replace(b"../media/", b"/ppt/media/")
+    write_zip(book["deck"], parts)
+    code, out, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    assert "Kept ppt/media/image1.png: another part of the deck uses it" in out
+    assert _parts(book["out"])["ppt/media/image1.png"] == parts["ppt/media/image1.png"]
+
+
+def _grouped_deck(book, wrap):
+    inner = picture(4, "rId10", x=100, y=300, cx=1200, cy=900)
+    slide = dict(
+        SLIDES[1], picture_xml=wrap(inner), rels=[("rId10", "image", "../media/image1.png")],
+    )
+    parts = deck_parts([slide])
+    parts["ppt/media/image1.png"] = png()
+    write_zip(book["deck"], parts)
+    book["jpeg"].write_bytes(jpeg(300, 300))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_picture_in_a_resized_group_fits_in_slide_proportions(book, capsys, nested):
+    def wrap(inner):
+        if nested:
+            inner = picture_group(inner, 5, 1000, 3000)
+        return picture_group(inner, 6, 2000, 1000)
+
+    _grouped_deck(book, wrap)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 1, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    slide = _parts(book["out"])["ppt/slides/slide1.xml"]
+    expected = (
+        b'<a:off x="100" y="350"/><a:ext cx="1200" cy="800"/>'
+        if nested else b'<a:off x="475" y="300"/><a:ext cx="450" cy="900"/>'
+    )
+    assert expected in slide
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_refuses_a_turned_group_whose_picture_is_sheared_by_its_parent(book, capsys):
+    _grouped_deck(book, lambda inner: picture_group(
+        picture_group(inner, 5, 1000, 1000, rotation=2700000), 6, 2000, 1000,
+    ))
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 1, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert code == 1
+    assert "shear" in err and "slide 1, picture 1" in err
+    assert not book["out"].exists()
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_turned_group_can_be_fitted_when_it_does_not_shear_the_picture(book, capsys):
+    _grouped_deck(book, lambda inner: picture_group(inner, 6, 2000, 1000, rotation=2700000))
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 1, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    slide = _parts(book["out"])["ppt/slides/slide1.xml"]
+    assert b'<a:off x="475" y="300"/><a:ext cx="450" cy="900"/>' in slide
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("stop", [OSError(errno.ENOSPC, "disk full"), KeyboardInterrupt()])
+def test_without_hard_links_the_deck_is_never_copied_to_its_final_name(
+    book, capsys, monkeypatch, stop,
+):
+    def refused(source, target):
+        raise OSError(errno.ENOTSUP, "hard links unavailable")
+
+    def interrupted_copy(source, target):
+        target.write(source.read(16))
+        raise stop
+
+    monkeypatch.setattr(command.os, "link", refused)
+    monkeypatch.setattr(command.shutil, "copyfileobj", interrupted_copy)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    with zipfile.ZipFile(book["out"]) as deck:
+        assert deck.testzip() is None
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("published", [False, True])
+def test_sigkill_at_publication_without_hard_links_leaves_no_partial_deck(book, published):
+    script = """
+import errno
+import os
+import signal
+import sys
+
+from slidetools import replace_picture as command
+
+def refused(source, target):
+    raise OSError(errno.ENOTSUP, "hard links unavailable")
+
+replace = os.replace
+
+def stop_at_rename(source, target):
+    if sys.argv[1] == "True":
+        replace(source, target)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+command.os.link = refused
+command.os.replace = stop_at_rename
+sys.exit(command.main(sys.argv[2:]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(published), str(book["deck"]), "--slide", "2",
+         "--image", str(book["jpeg"]), "--out", str(book["out"])],
+        cwd=ROOT, capture_output=True, timeout=10, check=False,
+    )
+    assert result.returncode == -signal.SIGKILL
+    if published:
+        with zipfile.ZipFile(book["out"]) as deck:
+            assert deck.testzip() is None
+    else:
+        assert book["out"].stat().st_size == 0  # only the name was taken: no part of a deck
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "stop, expected", [(OSError(errno.ENOSPC, "disk full"), 3), (KeyboardInterrupt(), 130)]
+)
+def test_a_stop_while_naming_a_deck_without_hard_links_takes_the_name_back(
+    book, capsys, monkeypatch, stop, expected,
+):
+    def refused(source, target):
+        raise OSError(errno.ENOTSUP, "hard links unavailable")
+
+    def stopped(source, target):
+        raise stop
+
+    monkeypatch.setattr(command.os, "link", refused)
+    monkeypatch.setattr(command.os, "replace", stopped)
+    code, _, _ = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert code == expected
+    assert not book["out"].exists()
+    assert not list(book["out"].parent.glob(".replace-picture-*"))
+
+
+def test_without_hard_links_a_name_taken_at_the_last_moment_is_left_alone(
+    book, capsys, monkeypatch,
+):
+    def taken_then_refused(source, target):
+        with open(target, "wb") as file:
+            file.write(b"somebody's")
+        raise OSError(errno.ENOTSUP, "hard links unavailable")
+
+    monkeypatch.setattr(command.os, "link", taken_then_refused)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert code == 1 and "already exists" in err
+    assert book["out"].read_bytes() == b"somebody's"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_reporting_error_after_publication_does_not_deny_writing(book, capsys, monkeypatch):
+    def failed_print(*args, **kwargs):
+        raise OSError("cannot write to stdout")
+
+    monkeypatch.setattr(command, "print", failed_print, raising=False)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert code == 3
+    assert "cannot write to stdout" in err and "nothing was written" not in err
+    assert read_deck(book["out"]).slides[1].pictures == 1
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_disk_error_flushing_the_new_deck_prevents_publication(book, capsys, monkeypatch):
+    def full_disk(file):
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr(command.os, "fsync", full_disk)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert code == 3
+    assert "disk full" in err and "nothing was written" in err
+    assert not book["out"].exists()
+    assert not list(book["out"].parent.glob(".replace-picture-*"))

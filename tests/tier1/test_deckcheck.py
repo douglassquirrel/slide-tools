@@ -306,3 +306,84 @@ def test_the_whole_address_among_words_and_punctuation_passes(tmp_path, on_the_s
     )
     report, _ = _run(tmp_path, decks=("grey",), grey=grey)
     assert report.fails == 0
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_caption_ending_in_a_different_year_fails(tmp_path):
+    manuscript = list(samples.MANUSCRIPT)
+    manuscript[8] = "[Revenue in 2025]"
+    grey = spoiled(
+        slides(), 2, texts=["Figure 2.1", "Revenue in 2024", "Diagram by the author."],
+    )
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey, manuscript=manuscript)
+    assert _fails(report) == [
+        (f"FAIL {paths['grey']} slide 3, Figure 2.1: caption as in the manuscript:"
+        " the slide lacks “Revenue in 2025”")
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_named_figure_slide_without_a_picture_fails_once(tmp_path):
+    grey = spoiled(slides(), 1, pictures=0)
+    settings = dict(samples.SETTINGS, picture_slides=["Figure 1.1"])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey, settings=settings)
+    assert [line for line in report.lines if "slide 2" in line and "picture placed" in line] == [
+        f"FAIL {paths['grey']} slide 2, Figure 1.1: picture placed: there is none"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_two_decks_differing_in_a_comma_fail_without_colour_words(tmp_path):
+    grey = slides()
+    colour = spoiled(grey, 3, notes="ALT TEXT: A small drawing of a cat, in a box.")
+    settings = dict(samples.SETTINGS, colour_words=[])
+    report, _ = _run(tmp_path, grey=grey, colour=colour, settings=settings)
+    assert _fails(report) == [
+        "FAIL both decks' text and notes are the same apart from the colour words: slide 4 differs"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_titles_with_differently_encoded_accents_pass(tmp_path):
+    grey = spoiled(slides(), 0, texts=["Art for Cafe\u0301 Cats"])
+    settings = dict(samples.SETTINGS, title="Café Cats")
+    report, _ = _run(
+        tmp_path, decks=("grey",), grey=grey, settings=settings, title="Cafe\u0301 Cats: Art",
+    )
+    assert report.fails == 0
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_picture_slide_named_with_the_accent_written_the_other_way_is_checked(tmp_path):
+    grey = spoiled(slides(), 3, texts=["Tableau Ge\u0301ne\u0301ral"], pictures=0)
+    settings = dict(samples.SETTINGS, picture_slides=["Tableau Général"])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey, settings=settings)
+    assert _fails(report) == [
+        f"FAIL {paths['grey']} slide 4, Tableau Ge\u0301ne\u0301ral: picture placed: there is none"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_placeholder_in_qr_notes_with_the_accent_written_the_other_way_fails(tmp_path):
+    grey = spoiled(
+        slides(), 4,
+        notes="ALT TEXT: QR code linking to https://cats.example/1 A\u0300 venir",
+    )
+    settings = dict(samples.SETTINGS, qr=dict(samples.SETTINGS["qr"], placeholders=["À venir"]))
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey, settings=settings)
+    assert _fails(report) == [
+        f"FAIL {paths['grey']} slide 5, QR code 1.1: no placeholder in the notes: found “À venir”"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_placeholder_credit_with_the_accent_written_the_other_way_is_a_note(tmp_path):
+    manuscript = list(samples.MANUSCRIPT)
+    manuscript[9] = "[Credit: A\u0300 venir]"
+    settings = dict(
+        samples.SETTINGS, figures=dict(samples.SETTINGS["figures"], placeholders=["À venir"])
+    )
+    report, _ = _run(
+        tmp_path, decks=("grey",), manuscript=manuscript, settings=settings,
+    )
+    assert report.fails == 0

@@ -27,7 +27,7 @@ MANUSCRIPT = [
     "Chapter 1",
     "Cats do not herd. See https://cats.example/1 or scan the QR code.",
     "[Figure 1.1]",
-    "[A cat ignoring a sheepdog3]",
+    ["[A cat ignoring a sheepdog", ("3", "superscript"), "]"],
     "[Credit: Photo by A. Painter, CC BY 4.0.]",
     "Chapter 2",
     "Visit https://cats.example/2?v=“x” or scan the QR code below.",

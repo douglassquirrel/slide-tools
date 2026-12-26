@@ -80,6 +80,17 @@ def picture(ident, rid, x=914400, y=914400, cx=3657600, cy=2743200, descr="", ex
     )
 
 
+def picture_group(inner, ident, cx, cy, rotation=0):
+    """A group shape holding `inner`, its 1000 x 1000 inside shown as `cx` x `cy`."""
+    return (
+        f'<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{ident}" name="Group {ident}"/>'
+        "<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>"
+        f'<a:xfrm rot="{rotation}"><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/>'
+        '<a:chOff x="0" y="0"/><a:chExt cx="1000" cy="1000"/></a:xfrm>'
+        f"</p:grpSpPr>{inner}</p:grpSp>"
+    )
+
+
 def _slide_xml(slide):
     shapes = []
     ident = 2
@@ -202,9 +213,11 @@ def make_deck(path, slides, **options):
     return write_zip(path, deck_parts(slides, **options))
 
 
-def make_docx(path, paragraphs):
-    """A Word file whose body is `paragraphs`: each a string, or a list of runs
-    (strings, a vertical tab for a line break; a run of None is an endnote reference)."""
+def make_docx(path, paragraphs, styles=""):
+    """A Word file whose body is `paragraphs`: each a string, or a list of runs (strings, a
+    vertical tab for a line break; a run of None is an endnote reference; a (text, mark) pair is
+    a run marked "superscript", "raised", "footnoteReference", "endnoteReference" or
+    "style:ID"). `styles` is the w:style elements of word/styles.xml, if any."""
     W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     body = []
     for paragraph in paragraphs:
@@ -215,10 +228,11 @@ def make_docx(path, paragraphs):
                 xml.append('<w:r><w:rPr><w:rStyle w:val="EndnoteReference"/></w:rPr>'
                            '<w:endnoteReference w:id="1"/></w:r>')
             else:
+                text, mark = run if isinstance(run, tuple) else (run, None)
                 pieces = '</w:t><w:br/><w:t xml:space="preserve">'.join(
-                    escape(piece) for piece in run.split("\v")
+                    escape(piece) for piece in text.split("\v")
                 )
-                xml.append(f'<w:r><w:t xml:space="preserve">{pieces}</w:t></w:r>')
+                xml.append(f'<w:r>{_mark(mark)}<w:t xml:space="preserve">{pieces}</w:t></w:r>')
         body.append("<w:p>" + "".join(xml) + "</w:p>")
     document = (
         f'{HEAD}<w:document xmlns:w="{W}"><w:body>' + "".join(body) + "</w:body></w:document>"
@@ -230,14 +244,27 @@ def make_docx(path, paragraphs):
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-'
         'officedocument.wordprocessingml.document.main+xml"/></Types>'
     )
-    return write_zip(
-        path,
-        {
-            "[Content_Types].xml": types.encode(),
-            "_rels/.rels": _rels([("rId1", "officeDocument", "word/document.xml")]).encode(),
-            "word/document.xml": document.encode("utf-8"),
-        },
-    )
+    parts = {
+        "[Content_Types].xml": types.encode(),
+        "_rels/.rels": _rels([("rId1", "officeDocument", "word/document.xml")]).encode(),
+        "word/document.xml": document.encode("utf-8"),
+    }
+    if styles:
+        parts["word/styles.xml"] = f'{HEAD}<w:styles xmlns:w="{W}">{styles}</w:styles>'.encode()
+    return write_zip(path, parts)
+
+
+def _mark(mark):
+    """What goes before a run's text to mark it."""
+    if mark is None:
+        return ""
+    if mark == "superscript":
+        return '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>'
+    if mark == "raised":
+        return '<w:rPr><w:position w:val="6"/></w:rPr>'
+    if mark.startswith("style:"):
+        return f'<w:rPr><w:rStyle w:val="{mark[6:]}"/></w:rPr>'
+    return f'<w:{mark} w:id="1" w:customMarkFollows="1"/>'
 
 
 def jpeg(width=4, height=3, progressive=False):
