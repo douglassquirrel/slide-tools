@@ -236,7 +236,7 @@ is made up by `tests/deckkit.py` and `tests/samples.py`, and `rsvg-convert` is r
 stand-in, `tests/stubs/rsvg-convert`, that `tests/conftest.py` links onto each test's `PATH`.
 `tests/tier1/` tests the readers, the settings, the text rules, the checks, image sizes, fitting
 and the XML edits; `tests/tier2/` runs the commands as a user does, mostly by calling their
-`main`, a few as programs. No test is slow. Coverage: 99% of lines (28 November 2026), 189 tests,
+`main`, a few as programs. No test is slow. Coverage: 98% of lines (26 December 2026), 251 tests,
 about 2.5 seconds.
 
 **Manual checks (Tier 3)**, read only, against a book's real decks:
