@@ -204,7 +204,7 @@ def make_deck(path, slides, **options):
 
 def make_docx(path, paragraphs):
     """A Word file whose body is `paragraphs`: each a string, or a list of runs
-    (strings; a run of None is an endnote reference)."""
+    (strings, a vertical tab for a line break; a run of None is an endnote reference)."""
     W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     body = []
     for paragraph in paragraphs:
@@ -215,7 +215,10 @@ def make_docx(path, paragraphs):
                 xml.append('<w:r><w:rPr><w:rStyle w:val="EndnoteReference"/></w:rPr>'
                            '<w:endnoteReference w:id="1"/></w:r>')
             else:
-                xml.append(f'<w:r><w:t xml:space="preserve">{escape(run)}</w:t></w:r>')
+                pieces = '</w:t><w:br/><w:t xml:space="preserve">'.join(
+                    escape(piece) for piece in run.split("\v")
+                )
+                xml.append(f'<w:r><w:t xml:space="preserve">{pieces}</w:t></w:r>')
         body.append("<w:p>" + "".join(xml) + "</w:p>")
     document = (
         f'{HEAD}<w:document xmlns:w="{W}"><w:body>' + "".join(body) + "</w:body></w:document>"

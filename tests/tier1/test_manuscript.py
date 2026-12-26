@@ -90,7 +90,8 @@ def test_refuses_a_document_part_that_is_not_well_formed(tmp_path):
     assert _refused(path).startswith(f"{path}: word/document.xml is not well-formed XML (")
 
 
-def test_a_tab_is_kept_and_a_line_break_starts_a_new_line(tmp_path):
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_tab_is_kept_and_a_line_break_is_space_within_a_paragraph(tmp_path):
     from tests.deckkit import write_zip
 
     w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -99,4 +100,4 @@ def test_a_tab_is_kept_and_a_line_break_starts_a_new_line(tmp_path):
         "<w:t>a</w:t><w:tab/><w:t>b</w:t></w:r></w:p></w:body></w:document>"
     )
     path = write_zip(tmp_path / "m.docx", {"word/document.xml": xml.encode()})
-    assert read_manuscript(path) == ["[Figure 1.1]", "a\tb"]
+    assert read_manuscript(path) == ["[Figure 1.1] a\tb"]

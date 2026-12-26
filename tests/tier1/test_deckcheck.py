@@ -1,5 +1,7 @@
 """The checks check-deck makes, on an invented book spoiled one way at a time."""
 
+import pytest
+
 from slidetools.deck import read_deck
 from slidetools.deckcheck import check
 from slidetools.manuscript import read_manuscript
@@ -204,3 +206,107 @@ def test_checks_left_out_of_the_settings_are_not_made(tmp_path):
         f"NOTE manuscript {paths['manuscript']}: 0 figures, 0 addresses",
         f"NOTE {paths['grey']}: 6 slides, 0.0 MB",
     ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_caption_with_a_line_break_still_requires_its_slide(tmp_path):
+    manuscript = list(samples.MANUSCRIPT)
+    manuscript[8] = "[The herding\vloop]"
+    report, paths = _run(
+        tmp_path, decks=("grey",), grey=slides()[:2] + slides()[3:], manuscript=manuscript,
+    )
+    assert _fails(report) == [
+        f"FAIL {paths['grey']}: every figure in the manuscript has a slide (2): none for 2.1"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "index, paragraph",
+    [
+        (7, "[Figure\v2.1]"),
+        (8, "[The herding\vloop]"),
+        (8, "[The\vherding\vloop]"),
+        (9, "[Credit: Diagram by\vthe author.]"),
+    ],
+)
+def test_a_line_break_in_a_figures_paragraph_is_white_space(tmp_path, index, paragraph):
+    manuscript = list(samples.MANUSCRIPT)
+    manuscript[index] = paragraph
+    report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
+    assert report.fails == 0
+    assert report.lines[0] == f"NOTE manuscript {paths['manuscript']}: 2 figures, 2 addresses"
+
+
+def test_an_empty_paragraph_after_a_callout_does_not_hide_the_figure(tmp_path):
+    manuscript = samples.MANUSCRIPT[:8] + [""] + samples.MANUSCRIPT[8:]
+    report, _ = _run(tmp_path, decks=("grey",), manuscript=manuscript)
+    assert report.fails == 0
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_callout_with_no_caption_and_credit_after_it_is_named_in_a_note(tmp_path):
+    manuscript = samples.MANUSCRIPT + ["[Figure 2.2]", "[A caption with no credit]", "[Figure 2.3]"]
+    report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
+    m = paths["manuscript"]
+    assert report.fails == 0
+    assert report.lines[1:3] == [
+        f"NOTE manuscript {m}: Figure 2.2 has a callout but no caption and credit after it",
+        f"NOTE manuscript {m}: Figure 2.3 has a callout but no caption and credit after it",
+    ]
+
+
+def test_a_callout_quoted_in_the_text_of_a_figure_found_elsewhere_is_not_noted(tmp_path):
+    manuscript = samples.MANUSCRIPT + ["As [Figure 1.1] shows, cats do not herd."]
+    report, _ = _run(tmp_path, decks=("grey",), manuscript=manuscript)
+    assert not [line for line in report.lines if "no caption and credit" in line]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "on_the_slide",
+    [
+        "https://cats.example/10",
+        "https://cats.example/1/",
+        "https://cats.example/1?a=b",
+        "https://cats.example/1#x",
+        "https://cats.example/1.html",
+        "https://other.example/?u=https://cats.example/1",
+        "xhttps://cats.example/1",
+    ],
+)
+def test_a_longer_address_on_the_slide_and_in_the_notes_fails(tmp_path, on_the_slide):
+    grey = spoiled(
+        slides(), 4, texts=["QR code 1.1", on_the_slide],
+        notes=f"ALT TEXT: QR code linking to {on_the_slide}",
+    )
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert _fails(report) == [
+        f"FAIL {paths['grey']} slide 5, QR code 1.1: slide and notes carry chapter 1's address"
+        " (https://cats.example/1): the slide and the notes lack it"
+    ]
+
+
+@pytest.mark.parametrize(
+    "on_the_slide",
+    [
+        "https://cats.example/1",
+        "Visit https://cats.example/1. Then scan.",
+        "Visit https://cats.example/1, then scan.",
+        "Scan it: https://cats.example/1; or type it.",
+        "https://cats.example/1: the address",
+        "(https://cats.example/1)",
+        "<https://cats.example/1>",
+        "“https://cats.example/1”.",
+        "Read (at https://cats.example/1).",
+        "Address—https://cats.example/1—for all",
+        "https://cats.example/10 https://cats.example/1",
+    ],
+)
+def test_the_whole_address_among_words_and_punctuation_passes(tmp_path, on_the_slide):
+    grey = spoiled(
+        slides(), 4, texts=["QR code 1.1", on_the_slide],
+        notes=f"ALT TEXT: QR code linking to {on_the_slide}",
+    )
+    report, _ = _run(tmp_path, decks=("grey",), grey=grey)
+    assert report.fails == 0
