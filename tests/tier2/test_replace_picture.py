@@ -572,7 +572,6 @@ def test_an_external_link_that_looks_like_the_old_image_does_not_keep_it(tmp_pat
     assert "Dropped ppt/media/image1.png: nothing else in the deck uses it" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("absolute_on_replaced_slide", [False, True])
 def test_an_absolute_and_relative_image_target_keep_the_shared_image(
     book, capsys, absolute_on_replaced_slide,
@@ -603,7 +602,6 @@ def _grouped_deck(book, wrap):
     book["jpeg"].write_bytes(jpeg(300, 300))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("nested", [False, True])
 def test_a_picture_in_a_resized_group_fits_in_slide_proportions(book, capsys, nested):
     def wrap(inner):
@@ -624,7 +622,6 @@ def test_a_picture_in_a_resized_group_fits_in_slide_proportions(book, capsys, ne
     assert expected in slide
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_refuses_a_turned_group_whose_picture_is_sheared_by_its_parent(book, capsys):
     _grouped_deck(book, lambda inner: picture_group(
         picture_group(inner, 5, 1000, 1000, rotation=2700000), 6, 2000, 1000,
@@ -637,7 +634,6 @@ def test_refuses_a_turned_group_whose_picture_is_sheared_by_its_parent(book, cap
     assert not book["out"].exists()
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_turned_group_can_be_fitted_when_it_does_not_shear_the_picture(book, capsys):
     _grouped_deck(book, lambda inner: picture_group(inner, 6, 2000, 1000, rotation=2700000))
     code, _, err = _run(
@@ -648,7 +644,6 @@ def test_a_turned_group_can_be_fitted_when_it_does_not_shear_the_picture(book, c
     assert b'<a:off x="475" y="300"/><a:ext cx="450" cy="900"/>' in slide
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("stop", [OSError(errno.ENOSPC, "disk full"), KeyboardInterrupt()])
 def test_without_hard_links_the_deck_is_never_copied_to_its_final_name(
     book, capsys, monkeypatch, stop,
@@ -670,7 +665,6 @@ def test_without_hard_links_the_deck_is_never_copied_to_its_final_name(
         assert deck.testzip() is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("published", [False, True])
 def test_sigkill_at_publication_without_hard_links_leaves_no_partial_deck(book, published):
     script = """
@@ -708,7 +702,6 @@ sys.exit(command.main(sys.argv[2:]))
         assert book["out"].stat().st_size == 0  # only the name was taken: no part of a deck
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "stop, expected", [(OSError(errno.ENOSPC, "disk full"), 3), (KeyboardInterrupt(), 130)]
 )
@@ -747,7 +740,6 @@ def test_without_hard_links_a_name_taken_at_the_last_moment_is_left_alone(
     assert book["out"].read_bytes() == b"somebody's"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_reporting_error_after_publication_does_not_deny_writing(book, capsys, monkeypatch):
     def failed_print(*args, **kwargs):
         raise OSError("cannot write to stdout")
@@ -761,7 +753,6 @@ def test_a_reporting_error_after_publication_does_not_deny_writing(book, capsys,
     assert read_deck(book["out"]).slides[1].pictures == 1
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_disk_error_flushing_the_new_deck_prevents_publication(book, capsys, monkeypatch):
     def full_disk(file):
         raise OSError(errno.ENOSPC, "disk full")

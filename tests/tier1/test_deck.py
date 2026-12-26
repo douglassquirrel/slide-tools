@@ -124,14 +124,13 @@ def test_external_links_are_not_parts_and_a_deck_without_presentation_rels_has_n
     assert relationships({}, "ppt/presentation.xml", "d") == {}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_reads_a_deck_whose_targets_are_all_written_from_its_root(tmp_path):
     parts = deck_parts([{"texts": ["Figure 1.1"], "notes": "ALT TEXT: a cat"}])
     for name in [name for name in parts if name.endswith(".rels")]:
         folder = posixpath.dirname(posixpath.dirname(name))
         parts[name] = re.sub(
             r'Target="([^"/][^"]*)"',
-            lambda m: f'Target="/{posixpath.normpath(posixpath.join(folder, m.group(1)))}"',
+            lambda m, folder=folder: f'Target="/{posixpath.normpath(posixpath.join(folder, m.group(1)))}"',
             parts[name].decode(),
         ).encode()
     deck = read_deck(write_zip(tmp_path / "d.pptx", parts))

@@ -308,7 +308,6 @@ def test_the_whole_address_among_words_and_punctuation_passes(tmp_path, on_the_s
     assert report.fails == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_caption_ending_in_a_different_year_fails(tmp_path):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[8] = "[Revenue in 2025]"
@@ -322,7 +321,6 @@ def test_a_caption_ending_in_a_different_year_fails(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_named_figure_slide_without_a_picture_fails_once(tmp_path):
     grey = spoiled(slides(), 1, pictures=0)
     settings = dict(samples.SETTINGS, picture_slides=["Figure 1.1"])
@@ -332,7 +330,6 @@ def test_a_named_figure_slide_without_a_picture_fails_once(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_two_decks_differing_in_a_comma_fail_without_colour_words(tmp_path):
     grey = slides()
     colour = spoiled(grey, 3, notes="ALT TEXT: A small drawing of a cat, in a box.")
@@ -343,7 +340,6 @@ def test_two_decks_differing_in_a_comma_fail_without_colour_words(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_titles_with_differently_encoded_accents_pass(tmp_path):
     grey = spoiled(slides(), 0, texts=["Art for Cafe\u0301 Cats"])
     settings = dict(samples.SETTINGS, title="Café Cats")
@@ -353,7 +349,6 @@ def test_titles_with_differently_encoded_accents_pass(tmp_path):
     assert report.fails == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_picture_slide_named_with_the_accent_written_the_other_way_is_checked(tmp_path):
     grey = spoiled(slides(), 3, texts=["Tableau Ge\u0301ne\u0301ral"], pictures=0)
     settings = dict(samples.SETTINGS, picture_slides=["Tableau Général"])
@@ -363,7 +358,6 @@ def test_a_picture_slide_named_with_the_accent_written_the_other_way_is_checked(
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_placeholder_in_qr_notes_with_the_accent_written_the_other_way_fails(tmp_path):
     grey = spoiled(
         slides(), 4,
@@ -376,7 +370,6 @@ def test_a_placeholder_in_qr_notes_with_the_accent_written_the_other_way_fails(t
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_placeholder_credit_with_the_accent_written_the_other_way_is_a_note(tmp_path):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[9] = "[Credit: A\u0300 venir]"

@@ -4,7 +4,7 @@ import os
 import re
 
 from slidetools.manuscript import addresses, figures, unfound_figures
-from slidetools.text import alt_text, contains, contains_address, set_aside
+from slidetools.text import alt_text, contains, contains_address, normal, set_aside
 
 STATUS = {"OK": "OK  ", "FAIL": "FAIL", "NOTE": "NOTE"}
 
@@ -66,27 +66,29 @@ def _deck(report, deck, settings, found, found_addresses):
     report.add("NOTE", f"{name}: {len(deck.slides)} slides, {size:.1f} MB")
     if "title" in settings:
         title = settings["title"]
+        wanted = normal(title)
         report.check(
-            title in deck.title,
+            wanted in normal(deck.title),
             f'{name}: title property contains "{title}"',
             f"it is “{deck.title}”",
         )
         first = deck.slides[0].text if deck.slides else ""
-        report.check(title in first, f'{name}: slide 1 contains "{title}"')
+        report.check(wanted in normal(first), f'{name}: slide 1 contains "{title}"')
     alt = settings["alt_text"]
     shown = set()
     for slide in deck.slides:
         where = f"{name} slide {slide.number}, {slide.title}"
+        required = _is_picture_slide(settings, slide.title)
         figure = _match(settings, "figures", slide.title)
         if figure is not None:
             shown.add(figure)
-            _figure(report, where, slide, figure, found, settings["figures"], alt)
+            _figure(report, where, slide, figure, found, settings["figures"], alt, required)
             continue
         chapter = _match(settings, "qr", slide.title)
         if chapter is not None:
-            _qr(report, where, slide, chapter, found_addresses, settings["qr"], alt)
+            _qr(report, where, slide, chapter, found_addresses, settings["qr"], alt, required)
             continue
-        if any(slide.title.startswith(start) for start in settings.get("picture_slides", [])):
+        if required:
             _picture(report, where, slide, soft=False)
             _alt(report, where, slide, alt)
     if "figures" in settings:
@@ -98,6 +100,11 @@ def _deck(report, deck, settings, found, found_addresses):
         )
 
 
+def _is_picture_slide(settings, title):
+    starts = settings.get("picture_slides", [])
+    return any(normal(title).startswith(normal(start)) for start in starts)
+
+
 def _match(settings, section, title):
     if section not in settings:
         return None
@@ -105,7 +112,7 @@ def _match(settings, section, title):
     return matched.group(1) if matched else None
 
 
-def _figure(report, where, slide, number, found, setting, alt):
+def _figure(report, where, slide, number, found, setting, alt, required):
     if number not in found:
         report.check(False, f"{where}: in the manuscript", f"there is no Figure {number}")
     else:
@@ -119,13 +126,13 @@ def _figure(report, where, slide, number, found, setting, alt):
             contains(slide.text, credit),
             f"{where}: credit line as in the manuscript",
             f"the slide lacks “{credit}”",
-            soft=any(text in credit for text in setting["placeholders"]),
+            soft=any(contains(credit, text) for text in setting["placeholders"]),
         )
-    _picture(report, where, slide, soft=True)
+    _picture(report, where, slide, soft=not required)
     _alt(report, where, slide, alt)
 
 
-def _qr(report, where, slide, chapter, found_addresses, setting, alt):
+def _qr(report, where, slide, chapter, found_addresses, setting, alt, required):
     _alt(report, where, slide, alt)
     index = int(chapter) - 1
     message = f"{where}: slide and notes carry chapter {chapter}'s address"
@@ -139,14 +146,14 @@ def _qr(report, where, slide, chapter, found_addresses, setting, alt):
         ]
         why = "the " + " and the ".join(lacking) + (" lack it" if len(lacking) > 1 else " lacks it")
         report.check(not lacking, f"{message} ({address})", why)
-    left = [text for text in setting["placeholders"] if text in slide.notes]
+    left = [text for text in setting["placeholders"] if contains(slide.notes, text)]
     if setting["placeholders"]:
         report.check(
             not left,
             f"{where}: no placeholder in the notes",
             "found " + ", ".join(f"“{text}”" for text in left),
         )
-    _picture(report, where, slide, soft=True)
+    _picture(report, where, slide, soft=not required)
 
 
 def _picture(report, where, slide, soft):

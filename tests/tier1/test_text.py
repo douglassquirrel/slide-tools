@@ -1,5 +1,4 @@
 """How text is compared: NFC, white space, the colour words, alt text."""
-import pytest  # noqa: I001  (commit-green: for the marks)
 
 import unicodedata
 
@@ -51,19 +50,16 @@ def test_alt_text_is_none_without_the_marker():
     assert alt_text("A loop of four boxes.", "ALT TEXT:") is None
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_set_aside_keeps_commas_unrelated_to_removed_words():
     assert set_aside("Cats, dogs (colour), birds, and fish", WORDS) == "Cats, dogs, birds, and fish"
     assert set_aside("Cats, dogs; birds, colour", WORDS) == "Cats, dogs; birds"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_each_removed_colour_word_can_account_for_one_comma():
     assert set_aside("Cats, greyscale, for print", WORDS) == "Cats"
     assert set_aside("Cats, greyscale, for print, and dogs", WORDS) == "Cats, and dogs"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_set_aside_keeps_parentheses_that_were_already_empty():
     assert set_aside("Cats (,) (colour)", WORDS) == "Cats (,)"
     assert set_aside(" Cats,   dogs () ", []) == "Cats, dogs ()"

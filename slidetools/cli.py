@@ -30,8 +30,9 @@ def run(name, parser, work, argv):
         print(f"{name}: stopped", file=sys.stderr)
         return 130
     except Exception as error:  # noqa: BLE001 never a traceback (non-negotiable 5)
+        write_status = "" if getattr(args, "output_written", False) else "; nothing was written"
         print(
-            f"{name}: unexpected error ({type(error).__name__}: {error}); nothing was written."
+            f"{name}: unexpected error ({type(error).__name__}: {error}){write_status}."
             " Please report it with the command you ran.",
             file=sys.stderr,
         )

@@ -81,15 +81,15 @@ check-deck DECK.pptx [DECK2.pptx] --manuscript MANUSCRIPT.docx --settings FILE [
   `result`. With `-q`, the OK checks are left out of `checks`.
 
 It prints one line per check, `OK`, `FAIL` or `NOTE`, then `RESULT: PASS` or `RESULT: N FAIL(S)`.
-A NOTE is something to look at that does not fail the check: a deck's size, a figure slide with no
-picture yet.
+A NOTE is something to look at that does not fail the check: a deck's size, or a figure slide with
+no picture yet when `picture_slides` does not name it.
 
 **What it reads.** A slide's *text* is the text of every text box on it, in order, a paragraph to
 a line. Its *title* is the first line of that text that is not blank. Its *notes* are the text in
 its notes. The deck's *title property* is the title in its document properties. The manuscript is
-the paragraphs of the Word file's body, a line break inside a paragraph read as a space. Text is
-compared with each run of spaces and line breaks
-taken as one space, and accented letters taken as the same however they are encoded.
+the paragraphs of the Word file's body, with a line break inside a paragraph read as a space.
+Text is compared with each run of spaces and line breaks taken as one space, and accented
+letters taken as the same however they are encoded.
 
 **The settings file.** Each check is made only when its key is in the file. An example, for a book
 whose manuscript gives each figure as three paragraphs, `[Figure 3.2]`, `[The caption]`,
@@ -119,17 +119,38 @@ whose manuscript gives each figure as three paragraphs, `[Figure 3.2]`, `[The ca
 | Key | What it switches on |
 |---|---|
 | `title` | The deck's title property and its first slide both contain this text. |
-| `figures` | A slide whose title matches `slide_title` is figure N (the pattern's group). In the manuscript, a paragraph matching `callout` followed by one matching `caption` and one matching `credit` is a figure (each pattern's group is what is kept; a number at the end of a caption, a note marker's, is dropped). A callout with no caption and credit after it is named in a NOTE. Each figure slide must contain its caption and credit, and have alt text; no picture is a NOTE. A figure slide with no figure in the manuscript fails, and so does a manuscript figure with no slide. A credit in the manuscript containing one of `placeholders` (optional) makes that slide's credit check a NOTE, not a FAIL. |
-| `qr` | A slide whose title matches `slide_title` is the QR code for chapter N (the group). The Nth match of `address` in the manuscript is chapter N's address (the group). The slide's text and its notes must both contain the whole address (before it: white space, an opening bracket or quote or a dash; after it: nothing but closing punctuation up to white space, a dash or the end), its notes must have alt text, and none of `placeholders` (optional) may be left in its notes; no picture is a NOTE. |
+| `figures` | See Figure slides below. |
+| `qr` | See QR slides below. |
 | `picture_slides` | Slides whose title starts with one of these must hold a picture and alt text. |
 | `alt_text` | Alt text is what follows `marker` (default `ALT TEXT:`) on its line in the notes, at least `min_length` characters (default 1; 0 takes the marker alone). |
-| `colour_words` | With two decks: these words (whole words, case ignored) are set aside before the decks' slides are compared, and so are parentheses left empty by them. |
+| `colour_words` | Set aside these words before comparing two decks. See Two decks below. |
 
 Patterns are Python regular expressions; in JSON a backslash is written twice. Any key not in the
 table is refused, so a misspelt key is caught.
 
-**Two decks** must have the same number of slides, and each slide the same text and notes once the
-colour words are set aside; the slides that differ are named.
+**Figure slides.** A slide whose title matches `slide_title` is figure N (the pattern's group).
+In the manuscript, a paragraph matching `callout` followed by one matching `caption` and one
+matching `credit` is a figure. Each pattern's group is what is kept. A callout with no caption
+and credit after it is named in a NOTE. A number at the end of a caption is dropped only when
+Word has it raised (superscript or a raised position, set on it or by its character style) or as
+a footnote or endnote reference. A number in ordinary type stays part of the caption. Each figure
+slide must contain its caption and credit and have alt text. No picture is a NOTE unless
+`picture_slides` names the slide, in which case it is a FAIL. A figure slide with no figure in
+the manuscript fails, and so does a manuscript figure with no slide. A credit in the manuscript
+containing one of `placeholders` (optional) makes that slide's credit check a NOTE.
+
+**QR slides.** A slide whose title matches `slide_title` is the QR code for chapter N (the
+group). The Nth match of `address` in the manuscript is chapter N's address (the group).
+The slide's text and its notes must both contain the whole address: before it the start, white
+space, an opening bracket or quote or a dash; after it nothing but closing punctuation up to
+white space, a dash or the end. Its notes must have alt text, and none of `placeholders`
+(optional) may be left in its notes.
+No picture is a NOTE unless `picture_slides` names the slide, in which case it is a FAIL.
+
+**Two decks** must have the same number of slides, and each slide the same text and notes once
+the colour words are set aside. The check names the slides that differ. It ignores case when
+matching whole colour words, and sets aside an adjoining comma and any parentheses left empty
+by the removal. Every other comma counts.
 
 ### replace-picture
 
@@ -153,6 +174,10 @@ without stretching, and centred in it; the frame's rotation is kept and any crop
 goes in as PowerPoint stores one: the picture shows the PNG, and carries the SVG for programs that
 can show it. The slide's text, notes, alt text and other shapes, and every other slide, are kept
 exactly as they were. The old image is dropped from the new deck if nothing else uses it.
+
+For a picture in a group, the fit uses the frame as it appears on the slide, including any
+resizing by enclosing groups. If the group transforms shear the picture, the tool refuses
+with exit 1.
 
 ```
 $ replace-picture new-deck.pptx --slide 2 --image cat-scan.jpg --out newer-deck.pptx
@@ -188,11 +213,14 @@ It never prints a Python traceback, and it never writes or changes a file.
 | 0 | The new deck was written (or, with `--dry-run`, would be). | |
 | 1 | Refused: the deck or image is missing or unreadable; the image is not PNG, JPEG, TIFF or SVG, or its size cannot be read; the fallback is not a PNG; no slide or several match (they are named); the slide has no picture, or several and no `--picture`, or fewer than K; the picture is linked, not held in the deck, or takes its place from the layout; `--out` exists or its folder does not; an SVG with no `--fallback` and no `rsvg-convert`; `rsvg-convert` failed, took over 60 seconds or made no PNG. | The one line on stderr says which, and what to give or install. Nothing was written. |
 | 2 | Bad arguments (usage is printed), or `--fallback` with an image that is not an SVG. | |
-| 3 | An unexpected error (a bug). | Nothing was written. Report it with the command you ran. |
+| 3 | An unexpected error (a bug). | Report it with the command you ran. |
 | 130 | Stopped with Ctrl-C. | |
 
-It writes the new deck beside `--out` under a temporary name and puts it in place only if
-`--out` still does not exist, so a failure leaves nothing behind.
+It writes the new deck beside `--out` under a temporary name and puts the completed deck in
+place only if `--out` still does not exist. A forced stop can leave the temporary file behind
+(`.replace-picture-….pptx`). On a disk without hard links, such as exFAT, it takes the name
+`--out` with an empty file and renames the finished deck over it, so a forced stop at that instant
+can leave an empty file there, never part of a deck.
 
 ## Testing
 
@@ -235,10 +263,16 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Notes for users
 
-- 26 December 2026: `check-deck` is stricter, so a deck that passed before may now fail: a QR address
-  must stand whole (a longer address that begins or ends with the right one no longer passes), and a
-  figure whose caption has a line break in Word is now counted. A callout with no caption and credit
-  after it is named in a NOTE.
+- 26 December 2026: `check-deck` is stricter, so a deck that passed before may now fail: for a QR
+  address that does not stand whole (a longer one that begins or ends with the right one no longer
+  passes), a figure whose caption has a line break in Word (now counted), a different number at a
+  caption's end that Word has not raised or made a note, no picture on a slide that
+  `picture_slides` names, or a comma that differs between two decks away from a colour word. A
+  callout with no caption and credit after it is named in a NOTE. Accented titles, placeholders and
+  picture slides now match however the accent is encoded.
+- 26 December 2026: `replace-picture` keeps an image another slide names by its whole path, keeps a
+  picture's proportions inside resized groups (and refuses a group that shears it), and gives
+  `--out` its name only when the deck is whole.
 - 28 November 2026: `check-deck` is new.
 - 28 November 2026: `replace-picture` is new.
 

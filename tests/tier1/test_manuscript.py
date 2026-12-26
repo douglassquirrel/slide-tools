@@ -28,7 +28,7 @@ def test_finds_each_figure_as_callout_caption_and_credit_paragraphs():
         "[Credit: The author.]",
     ]
     assert figures(paragraphs, PATTERNS) == {
-        "3.2": ("Boyd’s loop", "Diagram by A. Person, CC BY 3.0."),
+        "3.2": ("Boyd’s loop12", "Diagram by A. Person, CC BY 3.0."),
         "II.1": ("Embeddings", "The author."),
     }
 
@@ -102,7 +102,6 @@ def test_a_tab_is_kept_and_a_line_break_is_space_within_a_paragraph(tmp_path):
     assert read_manuscript(path) == ["[Figure 1.1] a\tb"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("mark", ["superscript", "footnoteReference", "endnoteReference"])
 def test_removes_only_the_marked_digits_from_the_end_of_a_caption(tmp_path, mark):
     path = make_docx(
@@ -127,7 +126,6 @@ STYLES = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("mark", ["raised", "style:Marker", "style:Heir"])
 def test_a_note_number_raised_by_position_or_by_its_style_is_dropped(tmp_path, mark):
     path = make_docx(
@@ -138,7 +136,6 @@ def test_a_note_number_raised_by_position_or_by_its_style_is_dropped(tmp_path, m
     assert figures(read_manuscript(path), PATTERNS) == {"1.1": ("Revenue in 2025", "Me.")}
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_digits_in_a_style_that_does_not_raise_them_stay(tmp_path):
     path = make_docx(
         tmp_path / "book.docx",

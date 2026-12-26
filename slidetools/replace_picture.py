@@ -11,7 +11,7 @@ import zipfile
 
 from slidetools import cli
 from slidetools.cli import Refusal
-from slidetools.deck import DeckError, read_deck, read_entries, rels_name
+from slidetools.deck import DeckError, read_deck, read_entries, rels_name, target_part
 from slidetools.images import CONTENT_TYPES, image_kind, image_size
 from slidetools.package import (
     add_relationship,
@@ -20,7 +20,7 @@ from slidetools.package import (
     next_rid,
     remove_relationship,
 )
-from slidetools.picture import PictureError, edit_picture, fit, frame_of, picture_spans
+from slidetools.picture import PictureError, edit_picture, frame_of, picture_spans, placement
 from slidetools.text import normal
 
 NAME = "replace-picture"
@@ -91,10 +91,9 @@ def _run(args):
     start, end = spans[number - 1]
     old_picture = xml[start:end]
     try:
-        frame = frame_of(old_picture)
+        placed, old_on_slide, new_on_slide = placement(xml, number, frame_of(old_picture), size)
     except PictureError as error:
         raise Refusal(f"slide {slide.number}, picture {number}: {error}", 1) from None
-    placed = fit(frame, size)
 
     rels_part = rels_name(slide.part)
     rels = parts[rels_part].decode("utf-8")
@@ -115,7 +114,7 @@ def _run(args):
 
     lines = [
         f"Deck {args.deck}: {where}, picture {number} of {len(spans)} ({old_media})",
-        f"Old frame: {_at(frame)}",
+        f"Old frame: {_at(old_on_slide)}",
     ]
     new_xml = xml[:start] + new_picture + xml[end:]
     still_used = set(re.findall(r'\br:\w+="([^"]*)"', new_xml))
@@ -146,8 +145,10 @@ def _run(args):
     if new_types != types:
         changed[types_name] = new_types.encode("utf-8")
 
-    lines.append(_describe(args, kind, image, size, placed, fallback, renderer, dry=fallback is None))
-    lines.append(f"Placed: {_at(placed)}, fitted inside the old frame")
+    lines.append(_describe(
+        args, kind, image, size, new_on_slide, fallback, renderer, dry=fallback is None,
+    ))
+    lines.append(f"Placed: {_at(new_on_slide)}, fitted inside the old frame")
     for target in dropped:
         lines.append(f"{'Would drop' if args.dry_run else 'Dropped'} {target}: nothing else in the deck uses it")
     for target in kept:
@@ -158,12 +159,12 @@ def _run(args):
         return 0
 
     if fallback is None and kind == "svg":
-        fallback = _render(renderer, args.image, placed)
-        lines[2] = _describe(args, kind, image, size, placed, fallback, renderer, dry=False)
+        fallback = _render(renderer, args.image, new_on_slide)
+        lines[2] = _describe(args, kind, image, size, new_on_slide, fallback, renderer, dry=False)
     added = [(blip_name, fallback if kind == "svg" else image)]
     if svg_rid:
         added.append((svg_name, image))
-    _write(args.out, entries, changed, set(dropped), added)
+    _write(args, entries, changed, set(dropped), added)
     lines.append(f"Wrote {args.out}")
     print("\n".join(lines))
     return 0
@@ -211,12 +212,11 @@ def _check_prefixes(xml, number):
 
 
 def _targets(rels, part):
-    folder = posixpath.dirname(part)
     out = {}
     for row in re.findall(r"<Relationship\b[^>]*>", rels):
         values = dict(re.findall(r'(\w+)="([^"]*)"', row))
         if values.get("TargetMode") != "External" and "Id" in values and "Target" in values:
-            out[values["Id"]] = posixpath.normpath(posixpath.join(folder, values["Target"]))
+            out[values["Id"]] = target_part(part, values["Target"])
     return out
 
 
@@ -306,35 +306,58 @@ def _render(renderer, svg_path, placed):
     return data
 
 
-def _write(out, entries, changed, dropped, added):
-    """Write the new deck beside `out` and link it into place only if `out` still does not
-    exist; leave nothing behind on any failure."""
-    folder = os.path.dirname(os.path.abspath(out))
-    handle, temporary = tempfile.mkstemp(prefix=".replace-picture-", suffix=".pptx", dir=folder)
-    os.close(handle)
+def _publish(temporary, out):
+    """Give the finished file `temporary` the name `out`, only if nobody has it."""
     try:
-        with zipfile.ZipFile(temporary, "w") as archive:
-            stamp = entries[0][0].date_time if entries else (1980, 1, 1, 0, 0, 0)
-            for info, data in entries:
-                if info.filename in dropped:
-                    continue
-                archive.writestr(info, changed.get(info.filename, data))
-            for name, data in added:
-                info = zipfile.ZipInfo(name, date_time=stamp)
-                info.compress_type = zipfile.ZIP_DEFLATED
-                archive.writestr(info, data)
         try:
             os.link(temporary, out)
         except FileExistsError:
-            raise Refusal(f"{out} already exists: give a new name with --out", 1) from None
-        except OSError:  # a folder that allows no hard links: copy into a file made only if new
-            try:
-                with open(out, "xb") as target, open(temporary, "rb") as source:
-                    shutil.copyfileobj(source, target)
-            except FileExistsError:
-                raise Refusal(f"{out} already exists: give a new name with --out", 1) from None
+            raise
+        except OSError:  # a disk without hard links, exFAT for one
+            _rename_onto_reserved_name(temporary, out)
+    except FileExistsError:
+        raise Refusal(f"{out} already exists: give a new name with --out", 1) from None
+
+
+def _rename_onto_reserved_name(temporary, out):
+    """Take the name `out` with an empty file and rename `temporary` over it, as lobster-tools'
+    whole.py does: a kill in between leaves that empty file, never part of a deck."""
+    with open(out, "xb"):
+        pass
+    try:
+        os.replace(temporary, out)
+    except BaseException:
+        if os.path.exists(temporary):  # not renamed, so what is at `out` is our empty file
+            os.unlink(out)
+        raise
+
+
+def _write(args, entries, changed, dropped, added):
+    """Stage the whole deck beside its destination before giving it the final name."""
+    out = args.out
+    folder = os.path.dirname(os.path.abspath(out))
+    handle, temporary = tempfile.mkstemp(prefix=".replace-picture-", suffix=".pptx", dir=folder)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            with zipfile.ZipFile(file, "w") as archive:
+                stamp = entries[0][0].date_time if entries else (1980, 1, 1, 0, 0, 0)
+                for info, data in entries:
+                    if info.filename in dropped:
+                        continue
+                    archive.writestr(info, changed.get(info.filename, data))
+                for name, data in added:
+                    info = zipfile.ZipInfo(name, date_time=stamp)
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    archive.writestr(info, data)
+            file.flush()
+            os.fsync(file.fileno())
+        _publish(temporary, out)
+        args.output_written = True
     finally:
-        os.unlink(temporary)
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
 
 
 def _positive(text):

@@ -79,7 +79,7 @@ def _notes(parts, part, path):
         return ""
     for rel in parse(parts, rels_name(part), path).iter(f"{REL}Relationship"):
         if rel.get("Type", "").endswith("/notesSlide"):
-            target = posixpath.normpath(posixpath.join(posixpath.dirname(part), rel.get("Target")))
+            target = target_part(part, rel.get("Target"))
             if target not in parts:
                 return ""
             root = parse(parts, target, path)
@@ -103,17 +103,21 @@ def rels_name(part):
     return posixpath.join(folder, "_rels", name + ".rels")
 
 
+def target_part(part, target):
+    """Resolve a relationship target to its name in the zip."""
+    return posixpath.normpath(posixpath.join(posixpath.dirname(part), target)).lstrip("/")
+
+
 def relationships(parts, part, path):
     """The relationships of `part`: id -> the part it targets, as a name in the zip."""
     name = rels_name(part)
     if name not in parts:
         return {}
-    folder = posixpath.dirname(part)
     out = {}
     for rel in parse(parts, name, path).iter(f"{REL}Relationship"):
         if rel.get("TargetMode") == "External":
             continue
-        out[rel.get("Id")] = posixpath.normpath(posixpath.join(folder, rel.get("Target")))
+        out[rel.get("Id")] = target_part(part, rel.get("Target"))
     return out
 
 

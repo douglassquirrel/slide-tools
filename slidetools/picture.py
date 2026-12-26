@@ -4,7 +4,11 @@ The slide's XML is edited as text, not parsed and written again, so that everyth
 the picture's `a:blip`, `a:srcRect` and `a:xfrm` keeps its exact bytes.
 """
 
+import math
 import re
+import xml.etree.ElementTree as ET
+
+from slidetools.deck import A, P
 
 SVG_EXT = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
 SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
@@ -47,6 +51,84 @@ def frame_of(xml):
     off, ext = re.findall(r"<a:(?:off|ext)\b([^>]*)/>", matched.group(0)[len(matched.group(1)) :])
     values = dict(re.findall(r'(\w+)="(-?\d+)"', off + ext))
     return tuple(int(values[name]) for name in ("x", "y", "cx", "cy"))
+
+
+def placement(xml, number, frame, size):
+    """Fit in slide units, returning the local placement and both frames in slide units."""
+    if not re.search(r"<p:grpSp[\s>]", xml):
+        placed = fit(frame, size)
+        return placed, frame, placed
+
+    root = ET.fromstring(xml)
+    picture = list(root.iter(f"{P}pic"))[number - 1]
+    parents = {child: parent for parent in root.iter() for child in parent}
+    groups = []
+    parent = parents[picture]
+    while parent is not root:
+        if parent.tag == f"{P}grpSp":
+            transform = parent.find(f"{P}grpSpPr/{A}xfrm")
+            if transform is not None:
+                groups.append(transform)
+        parent = parents[parent]
+    if not groups:
+        placed = fit(frame, size)
+        return placed, frame, placed
+
+    x, y, width, height = frame
+    center = (x + width / 2, y + height / 2)
+    transform = picture.find(f"{P}spPr/{A}xfrm")
+    axes = [_rotate(axis, transform) for axis in ((1, 0), (0, 1))]
+    for group in groups:
+        center, axes = _transform_group(group, center, axes)
+    sx, sy = (math.hypot(*axis) for axis in axes)
+    dot = sum(a * b for a, b in zip(*axes))
+    if not math.isclose(dot, 0, abs_tol=1e-12 * sx * sy):
+        raise PictureError("the group transforms shear the picture")
+
+    placed = fit(frame, (size[0] / sx, size[1] / sy))
+    if min(placed[2:]) <= 0:
+        raise PictureError("the fitted picture would have no width or height")
+    old_on_slide = _display_frame(center, (width * sx, height * sy))
+    new_on_slide = _display_frame(center, (placed[2] * sx, placed[3] * sy))
+    return placed, old_on_slide, new_on_slide
+
+
+def _rotate(point, transform):
+    angle = math.radians(int(transform.get("rot", "0")) / 60000)
+    c, s = math.cos(angle), math.sin(angle)
+    x, y = point
+    return c * x - s * y, s * x + c * y
+
+
+def _pair(transform, tag, names, default):
+    node = transform.find(f"{A}{tag}")
+    return default if node is None else tuple(int(node.get(name)) for name in names)
+
+
+def _transform_group(transform, center, axes):
+    ext = _pair(transform, "ext", ("cx", "cy"), (1, 1))
+    child_ext = _pair(transform, "chExt", ("cx", "cy"), ext)
+    if min(*ext, *child_ext) <= 0:
+        raise PictureError("the group has a frame with no width or height")
+    off = _pair(transform, "off", ("x", "y"), (0, 0))
+    child_off = _pair(transform, "chOff", ("x", "y"), (0, 0))
+    scales = tuple(
+        outer / inner * (-1 if transform.get(flip) in ("1", "true") else 1)
+        for outer, inner, flip in zip(ext, child_ext, ("flipH", "flipV"))
+    )
+
+    def vector(point):
+        return _rotate(tuple(value * scale for value, scale in zip(point, scales)), transform)
+
+    # Groups rotate and flip around their center, including when their child origin differs.
+    relative = tuple(p - o - e / 2 for p, o, e in zip(center, child_off, child_ext))
+    center = tuple(p + o + e / 2 for p, o, e in zip(vector(relative), off, ext))
+    return center, [vector(axis) for axis in axes]
+
+
+def _display_frame(center, size):
+    x, y = (round(p - length / 2) for p, length in zip(center, size))
+    return x, y, round(size[0]), round(size[1])
 
 
 def edit_picture(xml, embed, svg_embed, placed):

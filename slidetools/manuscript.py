@@ -6,52 +6,142 @@ import zipfile
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 DOCUMENT = "word/document.xml"
-TRAILING_NUMBER = re.compile(r"\d+$")
+STYLES = "word/styles.xml"
+NOTE_REFERENCES = {f"{W}{kind}Reference" for kind in ("footnote", "endnote")}
 
 
 class ManuscriptError(Exception):
     """The file cannot be read as a manuscript; the message says why."""
 
 
+class _Paragraph(str):
+    """A paragraph's text, with `marked`: the positions in it of characters that Word has
+    raised or marks as a note."""
+
+    def __new__(cls, text, marked):
+        paragraph = super().__new__(cls, text)
+        paragraph.marked = marked
+        return paragraph
+
+
 def read_manuscript(path):
     """The paragraphs of the manuscript's body that are not blank: each is the text of its
     runs, with a line break in it read as a space."""
+    parts = _read_parts(path)
+    root = _parse(parts, DOCUMENT, path)
+    raised = _raised_styles(_parse(parts, STYLES, path)) if STYLES in parts else set()
+    paragraphs = (_paragraph(node, raised) for node in root.iter(f"{W}p"))
+    return [paragraph for paragraph in paragraphs if paragraph.strip()]
+
+
+def _read_parts(path):
+    """The parts of the Word file that are read: name -> bytes."""
     try:
         with zipfile.ZipFile(path) as archive:
-            if DOCUMENT not in archive.namelist():
+            names = archive.namelist()
+            if DOCUMENT not in names:
                 raise ManuscriptError(f"{path}: not a Word document (it has no {DOCUMENT})")
-            xml = archive.read(DOCUMENT)
+            return {name: archive.read(name) for name in (DOCUMENT, STYLES) if name in names}
     except FileNotFoundError:
         raise ManuscriptError(f"{path}: no such file") from None
     except IsADirectoryError:
         raise ManuscriptError(f"{path}: a folder, not a Word document") from None
     except (zipfile.BadZipFile, zipfile.LargeZipFile):
         raise ManuscriptError(f"{path}: not a Word document (it is not a zip archive)") from None
+
+
+def _parse(parts, name, path):
     try:
-        root = ET.fromstring(xml)
+        return ET.fromstring(parts[name])
     except ET.ParseError as error:
-        raise ManuscriptError(f"{path}: {DOCUMENT} is not well-formed XML ({error})") from None
-    paragraphs = []
-    for paragraph in root.iter(f"{W}p"):
-        pieces = []
-        for child in paragraph.iter():
-            if child.tag == f"{W}t":
-                pieces.append(child.text or "")
-            elif child.tag == f"{W}tab":
-                pieces.append("\t")
-            elif child.tag in (f"{W}br", f"{W}cr"):
-                pieces.append(" ")
-        text = "".join(pieces)
-        if text.strip():
-            paragraphs.append(text)
-    return paragraphs
+        raise ManuscriptError(f"{path}: {name} is not well-formed XML ({error})") from None
+
+
+def _raises(properties):
+    """Whether the run properties (a w:rPr, or None) raise the text; None if they do not say."""
+    if properties is None:
+        return None
+    align = properties.find(f"{W}vertAlign")
+    position = properties.find(f"{W}position")
+    if align is None and position is None:
+        return None
+    if align is not None and align.get(f"{W}val") == "superscript":
+        return True
+    moved = "0" if position is None else position.get(f"{W}val", "0")
+    return moved != "0" and not moved.startswith("-")
+
+
+def _raised_styles(root):
+    """The ids of the styles that raise their text, by themselves or by the style they are
+    based on."""
+    styles = {style.get(f"{W}styleId"): style for style in root.iter(f"{W}style")}
+
+    def raised(ident, seen):
+        style = styles.get(ident)
+        if style is None or ident in seen:
+            return False
+        said = _raises(style.find(f"{W}rPr"))
+        if said is not None:
+            return said
+        base = style.find(f"{W}basedOn")
+        return base is not None and raised(base.get(f"{W}val"), seen | {ident})
+
+    return {ident for ident in styles if raised(ident, set())}
+
+
+def _is_note_run(run, raised_styles):
+    if any(child.tag in NOTE_REFERENCES for child in run):
+        return True
+    properties = run.find(f"{W}rPr")
+    said = _raises(properties)
+    if said is not None:  # what the run says of itself wins over its style
+        return said
+    style = None if properties is None else properties.find(f"{W}rStyle")
+    return style is not None and style.get(f"{W}val") in raised_styles
+
+
+def _paragraph(node, raised_styles):
+    note_texts = set()
+    for run in node.iter(f"{W}r"):
+        if _is_note_run(run, raised_styles):
+            note_texts.update(run.iter(f"{W}t"))
+    pieces = []
+    marked = set()
+    offset = 0
+    for child in node.iter():
+        if child.tag == f"{W}t":
+            text = child.text or ""
+        elif child.tag == f"{W}tab":
+            text = "\t"
+        elif child.tag in (f"{W}br", f"{W}cr"):
+            text = " "
+        else:
+            continue
+        if child in note_texts:
+            marked.update(range(offset, offset + len(text)))
+        pieces.append(text)
+        offset += len(text)
+    return _Paragraph("".join(pieces), marked)
+
+
+def _caption_text(match, paragraph):
+    """The caption that `match` found in the stripped `paragraph`, without a note number at
+    its end."""
+    text = match.group(1).rstrip()
+    start = len(paragraph) - len(paragraph.lstrip()) + match.start(1)
+    marked = getattr(paragraph, "marked", ())
+    end = len(text)
+    while end and text[end - 1].isdecimal() and start + end - 1 in marked:
+        end -= 1
+    return text[:end].strip()
 
 
 def figures(paragraphs, patterns):
     """number -> (caption, credit) for each paragraph matching the callout pattern that is
     followed by one matching the caption pattern and one matching the credit pattern. Each
-    pattern's first group is what is kept; a number at the end of a caption is dropped."""
+    pattern's first group is what is kept, less a note number at a caption's end."""
     callout, caption, credit = (re.compile(patterns[n]) for n in ("callout", "caption", "credit"))
+    paragraphs = list(paragraphs)
     lines = [line.strip() for line in paragraphs]
     found = {}
     for index, line in enumerate(lines):
@@ -61,7 +151,7 @@ def figures(paragraphs, patterns):
         captioned = caption.search(lines[index + 1])
         credited = credit.search(lines[index + 2])
         if captioned and credited:
-            text = TRAILING_NUMBER.sub("", captioned.group(1)).strip()
+            text = _caption_text(captioned, paragraphs[index + 1])
             found[called.group(1)] = (text, credited.group(1).strip())
     return found
 
