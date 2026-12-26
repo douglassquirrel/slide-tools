@@ -87,7 +87,8 @@ picture yet.
 **What it reads.** A slide's *text* is the text of every text box on it, in order, a paragraph to
 a line. Its *title* is the first line of that text that is not blank. Its *notes* are the text in
 its notes. The deck's *title property* is the title in its document properties. The manuscript is
-the paragraphs of the Word file's body. Text is compared with each run of spaces and line breaks
+the paragraphs of the Word file's body, a line break inside a paragraph read as a space. Text is
+compared with each run of spaces and line breaks
 taken as one space, and accented letters taken as the same however they are encoded.
 
 **The settings file.** Each check is made only when its key is in the file. An example, for a book
@@ -118,8 +119,8 @@ whose manuscript gives each figure as three paragraphs, `[Figure 3.2]`, `[The ca
 | Key | What it switches on |
 |---|---|
 | `title` | The deck's title property and its first slide both contain this text. |
-| `figures` | A slide whose title matches `slide_title` is figure N (the pattern's group). In the manuscript, a paragraph matching `callout` followed by one matching `caption` and one matching `credit` is a figure (each pattern's group is what is kept; a number at the end of a caption, a note marker's, is dropped). Each figure slide must contain its caption and credit, and have alt text; no picture is a NOTE. A figure slide with no figure in the manuscript fails, and so does a manuscript figure with no slide. A credit in the manuscript containing one of `placeholders` (optional) makes that slide's credit check a NOTE, not a FAIL. |
-| `qr` | A slide whose title matches `slide_title` is the QR code for chapter N (the group). The Nth match of `address` in the manuscript is chapter N's address (the group). The slide's text and its notes must both contain it, its notes must have alt text, and none of `placeholders` (optional) may be left in its notes; no picture is a NOTE. |
+| `figures` | A slide whose title matches `slide_title` is figure N (the pattern's group). In the manuscript, a paragraph matching `callout` followed by one matching `caption` and one matching `credit` is a figure (each pattern's group is what is kept; a number at the end of a caption, a note marker's, is dropped). A callout with no caption and credit after it is named in a NOTE. Each figure slide must contain its caption and credit, and have alt text; no picture is a NOTE. A figure slide with no figure in the manuscript fails, and so does a manuscript figure with no slide. A credit in the manuscript containing one of `placeholders` (optional) makes that slide's credit check a NOTE, not a FAIL. |
+| `qr` | A slide whose title matches `slide_title` is the QR code for chapter N (the group). The Nth match of `address` in the manuscript is chapter N's address (the group). The slide's text and its notes must both contain the whole address (before it: white space, an opening bracket or quote or a dash; after it: nothing but closing punctuation up to white space, a dash or the end), its notes must have alt text, and none of `placeholders` (optional) may be left in its notes; no picture is a NOTE. |
 | `picture_slides` | Slides whose title starts with one of these must hold a picture and alt text. |
 | `alt_text` | Alt text is what follows `marker` (default `ALT TEXT:`) on its line in the notes, at least `min_length` characters (default 1; 0 takes the marker alone). |
 | `colour_words` | With two decks: these words (whole words, case ignored) are set aside before the decks' slides are compared, and so are parentheses left empty by them. |
@@ -234,6 +235,10 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Notes for users
 
+- 26 December 2026: `check-deck` is stricter, so a deck that passed before may now fail: a QR address
+  must stand whole (a longer address that begins or ends with the right one no longer passes), and a
+  figure whose caption has a line break in Word is now counted. A callout with no caption and credit
+  after it is named in a NOTE.
 - 28 November 2026: `check-deck` is new.
 - 28 November 2026: `replace-picture` is new.
 

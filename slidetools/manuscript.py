@@ -14,8 +14,8 @@ class ManuscriptError(Exception):
 
 
 def read_manuscript(path):
-    """The lines of the manuscript's body that are not blank: each paragraph is the text of
-    its runs, and a line break in one starts a new line."""
+    """The paragraphs of the manuscript's body that are not blank: each is the text of its
+    runs, with a line break in it read as a space."""
     try:
         with zipfile.ZipFile(path) as archive:
             if DOCUMENT not in archive.namelist():
@@ -31,7 +31,7 @@ def read_manuscript(path):
         root = ET.fromstring(xml)
     except ET.ParseError as error:
         raise ManuscriptError(f"{path}: {DOCUMENT} is not well-formed XML ({error})") from None
-    lines = []
+    paragraphs = []
     for paragraph in root.iter(f"{W}p"):
         pieces = []
         for child in paragraph.iter():
@@ -40,9 +40,11 @@ def read_manuscript(path):
             elif child.tag == f"{W}tab":
                 pieces.append("\t")
             elif child.tag in (f"{W}br", f"{W}cr"):
-                pieces.append("\n")
-        lines.extend(line for line in "".join(pieces).split("\n") if line.strip())
-    return lines
+                pieces.append(" ")
+        text = "".join(pieces)
+        if text.strip():
+            paragraphs.append(text)
+    return paragraphs
 
 
 def figures(paragraphs, patterns):
@@ -62,6 +64,16 @@ def figures(paragraphs, patterns):
             text = TRAILING_NUMBER.sub("", captioned.group(1)).strip()
             found[called.group(1)] = (text, credited.group(1).strip())
     return found
+
+
+def unfound_figures(paragraphs, patterns, found):
+    """The figure numbers, in order and once each, that a callout names and `found` (as
+    `figures` returns it) lacks."""
+    callout = re.compile(patterns["callout"])
+    matches = (callout.search(paragraph.strip()) for paragraph in paragraphs)
+    return list(dict.fromkeys(
+        match.group(1) for match in matches if match and match.group(1) not in found
+    ))
 
 
 def addresses(paragraphs, pattern):

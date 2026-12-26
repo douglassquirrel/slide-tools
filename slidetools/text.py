@@ -4,6 +4,10 @@ import re
 import unicodedata
 
 SPACE = re.compile(r"\s+")
+# What an address may stand straight after, and the punctuation that may stand between an
+# address and the next white space without being part of it.
+OPENING = "([{<\"'‘“—–"
+CLOSING = ".,;:!?…)]}>\"'’”"
 
 
 def normal(text):
@@ -15,6 +19,15 @@ def contains(text, wanted):
     """Whether `text` holds `wanted`, both normalised; never for empty `wanted`."""
     wanted = normal(wanted)
     return bool(wanted) and wanted in normal(text)
+
+
+def contains_address(text, address):
+    """Whether `text` holds the whole `address`, not as part of a longer one; both normalised,
+    never for an empty address."""
+    address = normal(address)
+    before = rf"(?<![^\s{re.escape(OPENING)}])"
+    after = rf"(?=[{re.escape(CLOSING)}]*(?:\s|$|[—–]))"
+    return bool(address) and bool(re.search(before + re.escape(address) + after, normal(text)))
 
 
 def set_aside(text, words):

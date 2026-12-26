@@ -3,8 +3,8 @@
 import os
 import re
 
-from slidetools.manuscript import addresses, figures
-from slidetools.text import alt_text, contains, set_aside
+from slidetools.manuscript import addresses, figures, unfound_figures
+from slidetools.text import alt_text, contains, contains_address, set_aside
 
 STATUS = {"OK": "OK  ", "FAIL": "FAIL", "NOTE": "NOTE"}
 
@@ -46,6 +46,13 @@ def check(decks, paragraphs, settings, manuscript_name=""):
         "NOTE",
         f"manuscript {manuscript_name}: {len(found)} figures, {len(found_addresses)} addresses",
     )
+    if "figures" in settings:
+        for number in unfound_figures(paragraphs, settings["figures"], found):
+            report.add(
+                "NOTE",
+                f"manuscript {manuscript_name}: Figure {number} has a callout but no caption and"
+                " credit after it",
+            )
     for deck in decks:
         _deck(report, deck, settings, found, found_addresses)
     if len(decks) == 2:
@@ -128,7 +135,7 @@ def _qr(report, where, slide, chapter, found_addresses, setting, alt):
         address = found_addresses[index]
         lacking = [
             what for what, text in (("slide", slide.text), ("notes", slide.notes))
-            if not contains(text, address)
+            if not contains_address(text, address)
         ]
         why = "the " + " and the ".join(lacking) + (" lack it" if len(lacking) > 1 else " lacks it")
         report.check(not lacking, f"{message} ({address})", why)

@@ -90,7 +90,6 @@ def test_refuses_a_document_part_that_is_not_well_formed(tmp_path):
     assert _refused(path).startswith(f"{path}: word/document.xml is not well-formed XML (")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_tab_is_kept_and_a_line_break_is_space_within_a_paragraph(tmp_path):
     from tests.deckkit import write_zip
 

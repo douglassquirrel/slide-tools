@@ -208,7 +208,6 @@ def test_checks_left_out_of_the_settings_are_not_made(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_caption_with_a_line_break_still_requires_its_slide(tmp_path):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[8] = "[The herding\vloop]"
@@ -220,7 +219,6 @@ def test_a_caption_with_a_line_break_still_requires_its_slide(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "index, paragraph",
     [
@@ -244,7 +242,6 @@ def test_an_empty_paragraph_after_a_callout_does_not_hide_the_figure(tmp_path):
     assert report.fails == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_with_no_caption_and_credit_after_it_is_named_in_a_note(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.2]", "[A caption with no credit]", "[Figure 2.3]"]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -262,7 +259,6 @@ def test_a_callout_quoted_in_the_text_of_a_figure_found_elsewhere_is_not_noted(t
     assert not [line for line in report.lines if "no caption and credit" in line]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "on_the_slide",
     [
@@ -282,8 +278,8 @@ def test_a_longer_address_on_the_slide_and_in_the_notes_fails(tmp_path, on_the_s
     )
     report, paths = _run(tmp_path, decks=("grey",), grey=grey)
     assert _fails(report) == [
-        f"FAIL {paths['grey']} slide 5, QR code 1.1: slide and notes carry chapter 1's address"
-        " (https://cats.example/1): the slide and the notes lack it"
+        (f"FAIL {paths['grey']} slide 5, QR code 1.1: slide and notes carry chapter 1's address"
+        " (https://cats.example/1): the slide and the notes lack it")
     ]
 
 
