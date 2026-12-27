@@ -2,6 +2,8 @@
 
 import unicodedata
 
+import pytest
+
 from slidetools.text import alt_text, contains, set_aside
 
 WORDS = ["greyscale", "grayscale", "colour", "color", "for print", "for the ebook"]
@@ -71,3 +73,13 @@ def test_a_comma_beside_a_removed_word_in_a_list_goes_with_it():
 
 def test_a_removed_word_before_a_quotation_leaves_the_space():
     assert set_aside('say colour "cat"', WORDS) == set_aside('say "cat"', WORDS)
+
+
+# One comma is left where one stood on each side.
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_decks_with_more_colour_words_in_one_than_the_other_read_the_same():
+    grey = "Art manuscript, greyscale, 13 figures"
+    colour = "Art manuscript, colour for the ebook, 13 figures"
+    assert set_aside(grey, WORDS) == set_aside(colour, WORDS) == "Art manuscript, 13 figures"

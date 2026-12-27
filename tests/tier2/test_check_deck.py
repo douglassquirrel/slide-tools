@@ -33,11 +33,12 @@ def _run(capsys, argv):
     return code, out, err
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_good_pair_passes_with_exit_0(tmp_path, capsys):
     code, out, err = _run(capsys, _args(_book(tmp_path)))
     assert (code, err) == (0, "")
     assert out.splitlines()[-1] == "RESULT: PASS"
-    assert len(out.splitlines()) == 1 + 2 * 23 + 2 + 1
+    assert len(out.splitlines()) == 2 + 2 * 23 + 2 + 1
 
 
 def test_a_fail_exits_1_with_the_count(tmp_path, capsys):
@@ -47,12 +48,15 @@ def test_a_fail_exits_1_with_the_count(tmp_path, capsys):
     assert out.splitlines()[-1] == "RESULT: 2 FAIL(S)"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_quiet_prints_only_fail_and_note_lines_and_the_result(tmp_path, capsys):
     paths = _book(tmp_path, grey=spoiled(slides(), 1, pictures=0))
     code, out, _ = _run(capsys, _args(paths, "-q", decks=("grey",)))
     assert code == 0
     assert out.splitlines() == [
         f"NOTE manuscript {paths['manuscript']}: 2 figures, 2 addresses",
+        (f"NOTE manuscript {paths['manuscript']}: Figure 1.1: a raised “3” was dropped from the end"
+         " of the caption “A cat ignoring a sheepdog” (not a note reference)"),
         f"NOTE {paths['grey']}: 6 slides, 0.0 MB",
         f"NOTE {paths['grey']} slide 2, Figure 1.1: picture placed: there is none",
         "RESULT: PASS",
@@ -73,9 +77,10 @@ def test_json_prints_one_object_with_every_check(tmp_path, capsys):
     ]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_with_quiet_leaves_out_the_ok_checks(tmp_path, capsys):
     _, out, _ = _run(capsys, _args(_book(tmp_path), "--json", "-q", decks=("grey",)))
-    assert [c["status"] for c in json.loads(out)["checks"]] == ["NOTE", "NOTE"]
+    assert [c["status"] for c in json.loads(out)["checks"]] == ["NOTE", "NOTE", "NOTE"]
 
 
 def test_alt_text_min_length_0_takes_the_marker_alone(tmp_path, capsys):

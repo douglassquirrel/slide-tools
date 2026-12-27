@@ -765,3 +765,135 @@ def test_a_disk_error_flushing_the_new_deck_prevents_publication(book, capsys, m
     assert "disk full" in err and "nothing was written" in err
     assert not book["out"].exists()
     assert not list(book["out"].parent.glob(".replace-picture-*"))
+
+
+# Turned pictures, shared images, the stop message and the shear refusal.
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_turned_picture_in_an_evenly_resized_group_is_replaced(book, capsys):
+    def wrap(inner):
+        turned = inner.replace("<p:spPr><a:xfrm>", '<p:spPr><a:xfrm rot="1800000">')
+        return picture_group(turned, 6, 5000001, 2812501).replace(
+            '<a:chExt cx="1000" cy="1000"/>', '<a:chExt cx="3657600" cy="2057400"/>'
+        )
+
+    _grouped_deck(book, wrap)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 1, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    assert b'rot="1800000"' in _parts(book["out"])["ppt/slides/slide1.xml"]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_the_refusal_of_a_sheared_group_names_it_and_the_way_on(book, capsys):
+    _grouped_deck(book, lambda inner: picture_group(
+        picture_group(inner, 5, 1000, 1000, rotation=2700000), 6, 2000, 1000,
+    ))
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 1, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (
+        1,
+        ("replace-picture: slide 1, picture 1: the group transforms shear the picture (group"
+        " “Group 6”); ungroup it first, then run this again\n"),
+    )
+
+
+THIRD = "ppt/slides/_rels/slide3.xml.rels"
+
+
+def _replace_slide_2(book, capsys, parts):
+    write_zip(book["deck"], parts)
+    code, out, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    return out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_image_another_slide_names_with_other_capitals_is_kept(book, capsys):
+    parts = _parts(book["deck"])
+    parts[THIRD] = parts[THIRD].replace(b"image2.png", b"Image1.png")
+    out = _replace_slide_2(book, capsys, parts)
+    assert "Kept ppt/media/image1.png: another part of the deck uses it" in out
+    assert "ppt/media/image1.png" in _names(book["out"])
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_image_another_slide_names_with_a_percent_escape_is_kept(book, capsys):
+    parts = _parts(book["deck"])
+    parts["ppt/media/image 1.png"] = parts.pop("ppt/media/image1.png")
+    second = "ppt/slides/_rels/slide2.xml.rels"
+    parts[second] = parts[second].replace(b"image1.png", b"image 1.png")
+    parts[THIRD] = parts[THIRD].replace(b"image2.png", b"image%201.png")
+    out = _replace_slide_2(book, capsys, parts)
+    assert "Kept ppt/media/image 1.png: another part of the deck uses it" in out
+    assert "ppt/media/image 1.png" in _names(book["out"])
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("written", ["prefixed", "single quotes"])
+def test_an_image_named_by_rels_the_pattern_cannot_read_is_kept(book, capsys, written):
+    parts = _parts(book["deck"])
+    rels = parts[THIRD].replace(b"image2.png", b"image1.png")
+    if written == "prefixed":
+        rels = rels.replace(b"<Relationship", b"<r:Relationship").replace(
+            b"</Relationships>", b"</r:Relationships>"
+        ).replace(b"<r:Relationships xmlns=", b"<r:Relationships xmlns:r=")
+    else:
+        rels = rels.replace(b'"', b"'")
+    parts[THIRD] = rels
+    out = _replace_slide_2(book, capsys, parts)
+    assert "Kept ppt/media/image1.png: another part of the deck uses it" in out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "stop, code, said",
+    [
+        (KeyboardInterrupt(), 130, "replace-picture: stopped; the new deck is at {out}\n"),
+        (
+            OSError("cannot write to stdout"), 3,
+            ("replace-picture: unexpected error (OSError: cannot write to stdout); the new deck is"
+            " at {out}. Please report it with the command you ran.\n"),
+        ),
+    ],
+)
+def test_a_stop_after_the_deck_is_in_place_says_where_it_is(
+    book, capsys, monkeypatch, stop, code, said,
+):
+    def stopped(*args, **kwargs):
+        raise stop
+
+    monkeypatch.setattr(command, "print", stopped, raising=False)
+    got, _, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (got, err) == (code, said.format(out=book["out"]))
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("hard_links", [True, False])
+def test_a_stop_just_as_the_deck_is_named_says_where_it_is(book, capsys, monkeypatch, hard_links):
+    link, rename = os.link, os.replace
+
+    def link_then_stop(source, target):
+        if not hard_links:
+            raise OSError(errno.ENOTSUP, "hard links unavailable")
+        link(source, target)
+        raise KeyboardInterrupt
+
+    def rename_then_stop(source, target):
+        rename(source, target)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(command.os, "link", link_then_stop)
+    monkeypatch.setattr(command.os, "replace", rename_then_stop)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert (code, err) == (130, f"replace-picture: stopped; the new deck is at {book['out']}\n")
+    assert read_deck(book["out"]).slides[1].pictures == 1
