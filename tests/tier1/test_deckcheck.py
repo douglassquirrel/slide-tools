@@ -25,7 +25,6 @@ def _fails(report):
     return [line for line in report.lines if line.startswith("FAIL")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_good_book_passes_with_every_check_listed(tmp_path):
     report, paths = _run(tmp_path)
     g, c = paths["grey"], paths["colour"]
@@ -392,7 +391,6 @@ def _manuscript_lines(report, paths, status):
     return [line[len(start):] for line in report.lines if line.startswith(start)]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_number_given_to_two_different_figures_fails(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.1]", "[Another loop]", "[Credit: Me.]"]
     grey = spoiled(
@@ -411,7 +409,6 @@ def test_the_same_figure_written_out_twice_is_not_a_fail(tmp_path):
     assert report.fails == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_with_no_figure_is_noted_though_its_number_is_found_elsewhere(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.1]", "[Caption with no credit]"]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -421,7 +418,6 @@ def test_a_callout_with_no_figure_is_noted_though_its_number_is_found_elsewhere(
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_callout_in_one_paragraph_is_looked_at(tmp_path):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[2] = "[Figure 1.1] [Figure 1.2]"
@@ -438,7 +434,6 @@ def test_a_callout_quoted_in_running_text_whose_figure_is_found_is_not_noted(tmp
     assert _manuscript_lines(report, paths, "NOTE") == ["2 figures, 2 addresses"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("has_slide", [False, True])
 def test_a_one_paragraph_figure_needs_its_slide(tmp_path, has_slide):
     manuscript = samples.MANUSCRIPT[:7] + [["[Figure 2.1]\v[The herding loop]\v[Credit: Diagram by the author.]"]]
@@ -448,7 +443,6 @@ def test_a_one_paragraph_figure_needs_its_slide(tmp_path, has_slide):
     assert _fails(report) == ([] if has_slide else [missing])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_qr_slide_taken_out_fails(tmp_path):
     grey = slides()[:4] + slides()[5:]
     report, paths = _run(tmp_path, decks=("grey",), grey=grey)
@@ -458,7 +452,6 @@ def test_a_qr_slide_taken_out_fails(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_every_missing_qr_slide_is_named(tmp_path):
     report, paths = _run(tmp_path, decks=("grey",), grey=slides()[:4])
     assert _fails(report) == [
@@ -467,7 +460,6 @@ def test_every_missing_qr_slide_is_named(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("title", ["QR code\u00a01.1", "QR  code 1.1"])
 def test_a_qr_slide_title_is_matched_with_its_white_space_made_plain(tmp_path, title):
     grey = spoiled(slides(), 4, texts=[title, "https://cats.example/1"])
@@ -476,7 +468,6 @@ def test_a_qr_slide_title_is_matched_with_its_white_space_made_plain(tmp_path, t
     assert f"OK   {paths['grey']} slide 5, {title}: picture placed" in report.lines
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_manuscript_with_no_address_and_a_deck_with_no_qr_slide_passes(tmp_path):
     manuscript = [samples.MANUSCRIPT[i] for i in (0, 2, 3, 4, 5, 7, 8, 9)]
     report, paths = _run(tmp_path, decks=("grey",), grey=slides()[:4], manuscript=manuscript)

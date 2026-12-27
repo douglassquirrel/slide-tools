@@ -3,7 +3,7 @@
 import os
 import re
 
-from slidetools.manuscript import addresses, figures, unfound_figures
+from slidetools.manuscript import addresses, survey
 from slidetools.text import alt_text, contains, contains_address, normal, set_aside
 
 STATUS = {"OK": "OK  ", "FAIL": "FAIL", "NOTE": "NOTE"}
@@ -40,19 +40,26 @@ class Report:
 def check(decks, paragraphs, settings, manuscript_name=""):
     """A Report on `decks` (one or two read Decks) against the manuscript's `paragraphs`."""
     report = Report()
-    found = figures(paragraphs, settings["figures"]) if "figures" in settings else {}
+    found, unfound, clashing = (
+        survey(paragraphs, settings["figures"]) if "figures" in settings else ({}, [], [])
+    )
     found_addresses = addresses(paragraphs, settings["qr"]["address"]) if "qr" in settings else []
     report.add(
         "NOTE",
         f"manuscript {manuscript_name}: {len(found)} figures, {len(found_addresses)} addresses",
     )
-    if "figures" in settings:
-        for number in unfound_figures(paragraphs, settings["figures"], found):
-            report.add(
-                "NOTE",
-                f"manuscript {manuscript_name}: Figure {number} has a callout but no caption and"
-                " credit after it",
-            )
+    for number in unfound:
+        report.add(
+            "NOTE",
+            f"manuscript {manuscript_name}: Figure {number} has a callout but no caption and"
+            " credit after it",
+        )
+    for number in clashing:
+        report.add(
+            "FAIL",
+            f"manuscript {manuscript_name}: Figure {number} is called out twice with a different"
+            " caption or credit",
+        )
     for deck in decks:
         _deck(report, deck, settings, found, found_addresses)
     if len(decks) == 2:
@@ -76,6 +83,7 @@ def _deck(report, deck, settings, found, found_addresses):
         report.check(wanted in normal(first), f'{name}: slide 1 contains "{title}"')
     alt = settings["alt_text"]
     shown = set()
+    chapters = set()
     for slide in deck.slides:
         where = f"{name} slide {slide.number}, {slide.title}"
         required = _is_picture_slide(settings, slide.title)
@@ -86,6 +94,7 @@ def _deck(report, deck, settings, found, found_addresses):
             continue
         chapter = _match(settings, "qr", slide.title)
         if chapter is not None:
+            chapters.add(int(chapter))
             _qr(report, where, slide, chapter, found_addresses, settings["qr"], alt, required)
             continue
         if required:
@@ -98,6 +107,14 @@ def _deck(report, deck, settings, found, found_addresses):
             f"{name}: every figure in the manuscript has a slide ({len(found)})",
             "none for " + ", ".join(missing),
         )
+    if "qr" in settings:
+        numbers = range(1, len(found_addresses) + 1)
+        missing = [str(number) for number in numbers if number not in chapters]
+        report.check(
+            not missing,
+            f"{name}: every address in the manuscript has a QR slide ({len(found_addresses)})",
+            "none for chapter " + ", ".join(missing),
+        )
 
 
 def _is_picture_slide(settings, title):
@@ -108,7 +125,7 @@ def _is_picture_slide(settings, title):
 def _match(settings, section, title):
     if section not in settings:
         return None
-    matched = re.search(settings[section]["slide_title"], title)
+    matched = re.search(settings[section]["slide_title"], normal(title))
     return matched.group(1) if matched else None
 
 

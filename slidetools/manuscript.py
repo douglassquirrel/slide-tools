@@ -4,7 +4,9 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 
-W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+from slidetools.text import normal
+
+W ="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 DOCUMENT = "word/document.xml"
 STYLES = "word/styles.xml"
 NOTE_REFERENCES = {f"{W}{kind}Reference" for kind in ("footnote", "endnote")}
@@ -16,11 +18,13 @@ class ManuscriptError(Exception):
 
 class _Paragraph(str):
     """A paragraph's text, with `marked`: the positions in it of characters that Word has
-    raised or marks as a note."""
+    raised or marks as a note; and `breaks`: the positions of the spaces that stand for a
+    line break."""
 
-    def __new__(cls, text, marked):
+    def __new__(cls, text, marked, breaks=()):
         paragraph = super().__new__(cls, text)
         paragraph.marked = marked
+        paragraph.breaks = breaks
         return paragraph
 
 
@@ -107,6 +111,7 @@ def _paragraph(node, raised_styles):
             note_texts.update(run.iter(f"{W}t"))
     pieces = []
     marked = set()
+    breaks = []
     offset = 0
     for child in node.iter():
         if child.tag == f"{W}t":
@@ -115,13 +120,28 @@ def _paragraph(node, raised_styles):
             text = "\t"
         elif child.tag in (f"{W}br", f"{W}cr"):
             text = " "
+            breaks.append(offset)
         else:
             continue
         if child in note_texts:
             marked.update(range(offset, offset + len(text)))
         pieces.append(text)
         offset += len(text)
-    return _Paragraph("".join(pieces), marked)
+    return _Paragraph("".join(pieces), marked, breaks)
+
+
+def _split_at_breaks(paragraph):
+    """The lines of `paragraph` that are not blank, each keeping which of its characters are
+    marked."""
+    marked = getattr(paragraph, "marked", ())
+    lines = []
+    start = 0
+    for end in (*getattr(paragraph, "breaks", ()), len(paragraph)):
+        text = paragraph[start:end]
+        if text.strip():
+            lines.append(_Paragraph(text, {at - start for at in marked if start <= at < end}))
+        start = end + 1
+    return lines
 
 
 def _caption_text(match, paragraph):
@@ -136,34 +156,73 @@ def _caption_text(match, paragraph):
     return text[:end].strip()
 
 
-def figures(paragraphs, patterns):
-    """number -> (caption, credit) for each paragraph matching the callout pattern that is
-    followed by one matching the caption pattern and one matching the credit pattern. Each
-    pattern's first group is what is kept, less a note number at a caption's end."""
-    callout, caption, credit = (re.compile(patterns[n]) for n in ("callout", "caption", "credit"))
+def _figure_after(lines, index, patterns):
+    """(caption, credit) from the two lines after `lines[index]`, or None. A line holding a
+    callout is not a caption or a credit."""
+    callout, caption, credit = patterns
+    if index + 2 >= len(lines):
+        return None
+    captioned = caption.search(lines[index + 1].strip())
+    credited = credit.search(lines[index + 2].strip())
+    if not captioned or not credited:
+        return None
+    if callout.search(lines[index + 1]) or callout.search(lines[index + 2]):
+        return None
+    return _caption_text(captioned, lines[index + 1]), credited.group(1).strip()
+
+
+def _callouts(paragraphs, patterns):
+    """(number, alone, figure) for each callout, in order: `alone` if it is the whole of its
+    line, `figure` the (caption, credit) it begins or None. The first callout of a paragraph
+    takes the two paragraphs after it; where that gives no figure, the first callout of each
+    of its lines takes the two lines after it."""
+    compiled = [re.compile(patterns[name]) for name in ("callout", "caption", "credit")]
+    callout = compiled[0]
     paragraphs = list(paragraphs)
-    lines = [line.strip() for line in paragraphs]
+    split = [_split_at_breaks(paragraph) for paragraph in paragraphs]
+    lines = [line for group in split for line in group]
+    first_line = 0
+    for index, paragraph in enumerate(paragraphs):
+        figure = None
+        if callout.search(paragraph.strip()):
+            figure = _figure_after(paragraphs, index, compiled)
+        if figure:
+            parts = [(paragraph, figure)]
+        else:
+            parts = [
+                (line, _figure_after(lines, at, compiled) if callout.search(line) else None)
+                for at, line in enumerate(split[index], first_line)
+            ]
+        for text, found in parts:
+            for order, match in enumerate(callout.finditer(text.strip())):
+                alone = match.group() == text.strip()
+                yield match.group(1), alone, found if order == 0 else None
+        first_line += len(split[index])
+
+
+def survey(paragraphs, patterns):
+    """What the manuscript says of its figures: (found, unfound, clashing). `found` is
+    number -> (caption, credit); `unfound` the number of each callout that begins no figure,
+    except one quoted in running text whose figure is found; `clashing` the numbers whose
+    figures differ in caption or credit."""
+    callouts = list(_callouts(paragraphs, patterns))
     found = {}
-    for index, line in enumerate(lines):
-        called = callout.search(line)
-        if not called or index + 2 >= len(lines):
-            continue
-        captioned = caption.search(lines[index + 1])
-        credited = credit.search(lines[index + 2])
-        if captioned and credited:
-            text = _caption_text(captioned, paragraphs[index + 1])
-            found[called.group(1)] = (text, credited.group(1).strip())
-    return found
+    versions = {}
+    for number, _, figure in callouts:
+        if figure:
+            found[number] = figure
+            versions.setdefault(number, set()).add(tuple(map(normal, figure)))
+    unfound = [
+        number for number, alone, figure in callouts
+        if not figure and (alone or number not in found)
+    ]
+    return found, unfound, [number for number, seen in versions.items() if len(seen) > 1]
 
 
-def unfound_figures(paragraphs, patterns, found):
-    """The figure numbers, in order and once each, that a callout names and `found` (as
-    `figures` returns it) lacks."""
-    callout = re.compile(patterns["callout"])
-    matches = (callout.search(paragraph.strip()) for paragraph in paragraphs)
-    return list(dict.fromkeys(
-        match.group(1) for match in matches if match and match.group(1) not in found
-    ))
+def figures(paragraphs, patterns):
+    """number -> (caption, credit) for each callout with a caption and a credit after it.
+    Each pattern's first group is what is kept, less a note number at a caption's end."""
+    return survey(paragraphs, patterns)[0]
 
 
 def addresses(paragraphs, pattern):

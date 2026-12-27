@@ -37,7 +37,7 @@ def test_a_good_pair_passes_with_exit_0(tmp_path, capsys):
     code, out, err = _run(capsys, _args(_book(tmp_path)))
     assert (code, err) == (0, "")
     assert out.splitlines()[-1] == "RESULT: PASS"
-    assert len(out.splitlines()) == 1 + 2 * 22 + 2 + 1
+    assert len(out.splitlines()) == 1 + 2 * 23 + 2 + 1
 
 
 def test_a_fail_exits_1_with_the_count(tmp_path, capsys):
