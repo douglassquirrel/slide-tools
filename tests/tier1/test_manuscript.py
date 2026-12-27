@@ -143,3 +143,58 @@ def test_digits_in_a_style_that_does_not_raise_them_stay(tmp_path):
         styles=STYLES,
     )
     assert figures(read_manuscript(path), PATTERNS) == {"1.1": ("Revenue in 2025", "Me.")}
+
+
+# What a callout begins.
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_figure_typed_as_one_paragraph_with_line_breaks_is_found(tmp_path):
+    path = make_docx(
+        tmp_path / "book.docx",
+        [["[Figure 2.1]\v[The loop]\v[Credit: Me.]"], "[Figure 2.2]", "[No credit follows]"],
+    )
+    assert figures(read_manuscript(path), PATTERNS) == {"2.1": ("The loop", "Me.")}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "paragraphs",
+    [
+        [["[Figure 2.1]\v[The loop]\v[Credit: Me.]"]],
+        ["[Figure 2.1]", ["[The loop]\v[Credit: Me.]"]],
+        [["[Figure 2.1]\v[The loop]"], "[Credit: Me.]"],
+    ],
+)
+def test_a_break_may_part_any_of_callout_caption_and_credit(tmp_path, paragraphs):
+    path = make_docx(tmp_path / "book.docx", paragraphs)
+    assert figures(read_manuscript(path), PATTERNS) == {"2.1": ("The loop", "Me.")}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_one_paragraph_figures_in_a_row_each_keep_their_own_caption(tmp_path):
+    path = make_docx(
+        tmp_path / "book.docx",
+        [[f"[Figure 1.{n}]\v[Caption {n}]\v[Credit: Maker {n}.]"] for n in (1, 2, 3)],
+    )
+    assert figures(read_manuscript(path), PATTERNS) == {
+        f"1.{n}": (f"Caption {n}", f"Maker {n}.") for n in (1, 2, 3)
+    }
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_two_figures_in_one_paragraph_are_both_found(tmp_path):
+    path = make_docx(
+        tmp_path / "book.docx",
+        [["[Figure 1.1]\v[One]\v[Credit: A.]\v[Figure 1.2]\v[Two]\v[Credit: B.]"]],
+    )
+    assert figures(read_manuscript(path), PATTERNS) == {"1.1": ("One", "A."), "1.2": ("Two", "B.")}
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_note_number_is_dropped_in_a_figure_typed_as_one_paragraph(tmp_path):
+    path = make_docx(
+        tmp_path / "book.docx",
+        [["[Figure 1.1]\v[Revenue in 2025", ("12", "superscript"), "]\v[Credit: Me.]"]],
+    )
+    assert figures(read_manuscript(path), PATTERNS) == {"1.1": ("Revenue in 2025", "Me.")}
