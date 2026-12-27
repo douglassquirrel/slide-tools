@@ -11,8 +11,8 @@ from tests.samples import colour_slides, slides, spoiled, write_book
 
 # The invented book's first caption ends in a typed superscript 3, not a note reference.
 SHEEPDOG_RAISED = (
-    "Figure 1.1: a raised “3” was dropped from the end of the caption “A cat ignoring a sheepdog”"
-    " (not a note reference)"
+    "the manuscript's caption ends in a raised “3” that is no note reference; the slide has"
+    " “A cat ignoring a sheepdog”"
 )
 
 
@@ -31,6 +31,7 @@ def _fails(report):
     return [line for line in report.lines if line.startswith("FAIL")]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_good_book_passes_with_every_check_listed(tmp_path):
     report, paths = _run(tmp_path)
     g, c = paths["grey"], paths["colour"]
@@ -44,6 +45,7 @@ def test_the_good_book_passes_with_every_check_listed(tmp_path):
         for n, fig in ((2, "1.1"), (3, "2.1")):
             out += [
                 f"OK   {d} slide {n}, Figure {fig}: caption as in the manuscript",
+                *([f"NOTE {d} slide {n}, Figure {fig}: " + SHEEPDOG_RAISED] if n == 2 else []),
                 f"OK   {d} slide {n}, Figure {fig}: credit line as in the manuscript",
                 f"OK   {d} slide {n}, Figure {fig}: picture placed",
                 f"OK   {d} slide {n}, Figure {fig}: alt text in the notes (20 characters or more)",
@@ -66,8 +68,7 @@ def test_the_good_book_passes_with_every_check_listed(tmp_path):
         return out
 
     assert report.lines == (
-        [f"NOTE manuscript {paths['manuscript']}: 2 figures, 2 addresses",
-         f"NOTE manuscript {paths['manuscript']}: " + SHEEPDOG_RAISED]
+        [f"NOTE manuscript {paths['manuscript']}: 2 figures, 2 addresses"]
         + deck(g, "grey")
         + deck(c, "colour")
         + [
@@ -250,15 +251,29 @@ def test_an_empty_paragraph_after_a_callout_does_not_hide_the_figure(tmp_path):
     assert report.fails == 0
 
 
-def test_a_callout_with_no_caption_and_credit_after_it_is_named_in_a_note(tmp_path):
+def _nowhere(number):
+    return (f"Figure {number} is called out but no figure for it is found; it may be unfinished"
+            " (a caption or credit line missing or mistyped)")
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_callout_by_itself_whose_figure_is_nowhere_fails_naming_it(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.2]", "[A caption with no credit]", "[Figure 2.3]"]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
     m = paths["manuscript"]
-    assert report.fails == 0
-    assert report.lines[1:3] == [
-        f"NOTE manuscript {m}: Figure 2.2 has a callout but no caption and credit after it",
-        f"NOTE manuscript {m}: Figure 2.3 has a callout but no caption and credit after it",
+    assert _fails(report) == [
+        f"FAIL manuscript {m}: {_nowhere('2.2')}",
+        f"FAIL manuscript {m}: {_nowhere('2.3')}",
     ]
+    assert not [line for line in report.lines if "has a callout" in line]
+
+
+def test_a_callout_in_running_text_whose_figure_is_nowhere_stays_a_note(tmp_path):
+    manuscript = samples.MANUSCRIPT + ["As [Figure 3.9] will show, cats stray."]
+    report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
+    assert report.fails == 0
+    assert (f"NOTE manuscript {paths['manuscript']}: Figure 3.9 has a callout but no caption and"
+            " credit after it") in report.lines
 
 
 def test_a_callout_quoted_in_the_text_of_a_figure_found_elsewhere_is_not_noted(tmp_path):
@@ -416,16 +431,17 @@ def test_the_same_figure_written_out_twice_is_not_a_fail(tmp_path):
     assert report.fails == 0
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_with_no_figure_is_noted_though_its_number_is_found_elsewhere(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.1]", "[Caption with no credit]"]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
     assert _manuscript_lines(report, paths, "NOTE") == [
         "2 figures, 2 addresses",
         "Figure 2.1 has a callout but no caption and credit after it",
-        SHEEPDOG_RAISED,
     ]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_callout_in_one_paragraph_is_looked_at(tmp_path):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[2] = "[Figure 1.1] [Figure 1.2]"
@@ -433,14 +449,14 @@ def test_a_second_callout_in_one_paragraph_is_looked_at(tmp_path):
     assert _manuscript_lines(report, paths, "NOTE") == [
         "2 figures, 2 addresses",
         "Figure 1.2 has a callout but no caption and credit after it",
-        SHEEPDOG_RAISED,
     ]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_quoted_in_running_text_whose_figure_is_found_is_not_noted(tmp_path):
     manuscript = samples.MANUSCRIPT + ["As [Figure 2.1] shows, cats stray."]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
-    assert _manuscript_lines(report, paths, "NOTE") == ["2 figures, 2 addresses", SHEEPDOG_RAISED]
+    assert _manuscript_lines(report, paths, "NOTE") == ["2 figures, 2 addresses"]
 
 
 @pytest.mark.parametrize("has_slide", [False, True])
@@ -452,21 +468,31 @@ def test_a_one_paragraph_figure_needs_its_slide(tmp_path, has_slide):
     assert _fails(report) == ([] if has_slide else [missing])
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_qr_slide_taken_out_fails(tmp_path):
     grey = slides()[:4] + slides()[5:]
     report, paths = _run(tmp_path, decks=("grey",), grey=grey)
     assert _fails(report) == [
         (f"FAIL {paths['grey']}: every address in the manuscript has a QR slide (2):"
-        " none for chapter 1")
+        " none for chapter 1 (https://cats.example/1)")
     ]
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_every_missing_qr_slide_is_named(tmp_path):
     report, paths = _run(tmp_path, decks=("grey",), grey=slides()[:4])
     assert _fails(report) == [
         (f"FAIL {paths['grey']}: every address in the manuscript has a QR slide (2):"
-        " none for chapter 1, 2")
+        " none for chapter 1 (https://cats.example/1), chapter 2 (https://cats.example/2?v=“x”)")
     ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_address_an_earlier_chapters_slide_carries_is_not_counted_again(tmp_path):
+    manuscript = samples.MANUSCRIPT + ["See https://cats.example/1 or scan the QR code."]
+    report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
+    assert report.fails == 0
+    assert f"OK   {paths['grey']}: every address in the manuscript has a QR slide (3)" in report.lines
 
 
 @pytest.mark.parametrize("title", ["QR code\u00a01.1", "QR  code 1.1"])
@@ -487,21 +513,41 @@ def test_a_manuscript_with_no_address_and_a_deck_with_no_qr_slide_passes(tmp_pat
 # Raised digits that are no note reference are not dropped without a word.
 
 
-def _raised_line(number, digits, caption):
-    return (f"Figure {number}: a raised “{digits}” was dropped from the end of the caption"
-            f" “{caption}” (not a note reference)")
+def _raised_line(digits, shown):
+    return (f"the manuscript's caption ends in a raised “{digits}” that is no note reference;"
+            f" the slide has “{shown}”")
 
 
-@pytest.mark.parametrize("mark", ["superscript", "raised"])
-def test_raised_digits_dropped_from_a_caption_are_noted(tmp_path, mark):
+def _raised(report):
+    return [line for line in report.lines if "raised" in line]
+
+
+def _energy(tmp_path, mark, shown):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[3] = "[A cat ignoring a sheepdog]"
-    manuscript[8] = ["[The herding loop", ("9", mark), "]"]
-    report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
-    assert _manuscript_lines(report, paths, "NOTE") == [
-        "2 figures, 2 addresses", _raised_line("2.1", "9", "The herding loop"),
-    ]
+    manuscript[8] = ["[Energy per m", ("2", mark), "]"]
+    grey = spoiled(slides(), 2, texts=["Figure 2.1", shown, "Diagram by the author."])
+    return _run(tmp_path, decks=("grey",), grey=grey, manuscript=manuscript)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("mark", ["superscript", "raised"])
+@pytest.mark.parametrize("shown", ["Energy per m2", "Energy per m²", "Energy per m"])
+def test_a_caption_ending_in_raised_digits_passes_with_them_or_without(tmp_path, mark, shown):
+    report, paths = _energy(tmp_path, mark, shown)
     assert report.fails == 0
+    assert _raised(report) == [
+        f"NOTE {paths['grey']} slide 3, Figure 2.1: " + _raised_line("2", shown)
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_caption_with_other_digits_than_the_raised_ones_fails(tmp_path):
+    report, paths = _energy(tmp_path, "superscript", "Energy per m3")
+    assert _fails(report) == [
+        (f"FAIL {paths['grey']} slide 3, Figure 2.1: caption as in the manuscript: the slide"
+         " lacks “Energy per m” (with or without the raised “2”)")
+    ]
 
 
 @pytest.mark.parametrize("mark", ["footnoteReference", "endnoteReference"])
@@ -584,6 +630,47 @@ def test_a_caption_among_quotes_and_brackets_passes(tmp_path):
     )
     report, _ = _run(tmp_path, decks=("grey",), grey=grey)
     assert report.fails == 0
+
+
+def _revenue(tmp_path, caption, shown):
+    manuscript = list(samples.MANUSCRIPT)
+    manuscript[8] = f"[{caption}]"
+    grey = spoiled(slides(), 2, texts=["Figure 2.1", shown, "Diagram by the author."])
+    report, _ = _run(tmp_path, decks=("grey",), grey=grey, manuscript=manuscript)
+    return report
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "caption, shown",
+    [
+        ("Revenue in 2025", "Revenue in 2025–26"),
+        ("Revenue in 2025", "Revenue in 2025/26"),
+        ("Revenue in 2025", "Revenue in 2025,000"),
+        ("Results for GPT-3", "Results for GPT-3.5"),
+        ("Results for GPT-3", "Results for GPT-3-5"),
+    ],
+)
+def test_a_caption_ending_in_a_number_does_not_pass_on_a_longer_number(tmp_path, caption, shown):
+    assert _revenue(tmp_path, caption, shown).fails == 1
+
+
+@pytest.mark.parametrize(
+    "shown", ["Revenue in 2025.", "Revenue in 2025, by region", "Revenue in 2025 – 26 cats"],
+)
+def test_punctuation_after_a_captions_number_still_passes(tmp_path, shown):
+    assert _revenue(tmp_path, "Revenue in 2025", shown).fails == 0
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_an_address_cut_short_with_three_full_stops_is_not_the_address(tmp_path):
+    grey = spoiled(slides(), 4, texts=["QR code 1.1", "https://cats.example/1..."])
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert _fails(report) == [
+        (f"FAIL {paths['grey']} slide 5, QR code 1.1: slide and notes carry chapter 1's address"
+         " (https://cats.example/1): the slide lacks it")
+    ]
+    assert _others(report) == ["https://cats.example/1..."]
 
 
 # A listed title that ends in a figure does not take in longer numbers.

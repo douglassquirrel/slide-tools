@@ -782,7 +782,43 @@ def test_a_turned_picture_in_an_evenly_resized_group_is_replaced(book, capsys):
         capsys, book["deck"], "--slide", 1, "--image", book["jpeg"], "--out", book["out"],
     )
     assert (code, err) == (0, "")
-    assert b'rot="1800000"' in _parts(book["out"])["ppt/slides/slide1.xml"]
+    slide = _parts(book["out"])["ppt/slides/slide1.xml"]
+    assert b'rot="1800000"' in slide
+    assert b'<a:off x="250" y="300"/><a:ext cx="900" cy="900"/>' in slide
+
+
+# Images named with a capital, and a disk whose file numbers change.
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_new_picture_never_shares_a_name_with_an_old_one_in_other_capitals(book, capsys):
+    parts = {
+        name.replace("media/image", "media/Image"): data.replace(b"media/image", b"media/Image")
+        for name, data in _parts(book["deck"]).items()
+    }
+    write_zip(book["deck"], parts)
+    code, out, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["fallback"], "--out", book["out"],
+    )
+    assert (code, err) == (0, "")
+    names = _names(book["out"])
+    assert len({name.casefold() for name in names}) == len(names)
+    assert "Dropped ppt/media/Image1.png: nothing else in the deck uses it" in out
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_deck_named_without_trouble_is_known_to_be_written(book, capsys, monkeypatch):
+    def failed_print(*args, **kwargs):
+        raise OSError("cannot write to stdout")
+
+    # A disk whose file numbers change when a file is renamed, as exFAT's may.
+    monkeypatch.setattr(command.os.path, "samestat", lambda one, other: False)
+    monkeypatch.setattr(command, "print", failed_print, raising=False)
+    code, _, err = _run(
+        capsys, book["deck"], "--slide", 2, "--image", book["jpeg"], "--out", book["out"],
+    )
+    assert code == 3
+    assert f"; the new deck is at {book['out']}." in err
 
 
 def test_the_refusal_of_a_sheared_group_names_it_and_the_way_on(book, capsys):

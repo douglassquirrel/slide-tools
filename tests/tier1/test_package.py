@@ -1,5 +1,7 @@
 """Editing a deck's relationships and content types as text, and naming new media."""
 
+import pytest
+
 from slidetools.package import (
     add_relationship,
     ensure_default,
@@ -45,6 +47,11 @@ def test_ensure_default_adds_a_type_only_for_an_extension_not_yet_known():
     assert ensure_default(types, "svg", "image/svg+xml") == types.replace(
         "</Types>", '<Default Extension="svg" ContentType="image/svg+xml"/></Types>'
     )
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_a_new_media_name_counts_images_named_with_capitals():
+    assert new_media_name(["ppt/media/Image3.PNG"], "png") == "ppt/media/image4.png"
 
 
 def test_a_new_media_name_is_one_past_the_highest_image_number():

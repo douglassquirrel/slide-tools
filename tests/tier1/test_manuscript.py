@@ -109,6 +109,7 @@ def _run_of(inside, properties=""):
     return f"<w:r>{properties}{inside}</w:r>"
 
 
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "field",
     [
@@ -134,8 +135,23 @@ def test_a_noteref_field_is_a_note_reference_not_just_raised_digits(tmp_path, fi
     )
     xml = f'<w:document xmlns:w="{w}"><w:body>{body}</w:body></w:document>'
     path = write_zip(tmp_path / "m.docx", {"word/document.xml": xml.encode()})
-    found, _, _, raised = survey(read_manuscript(path), PATTERNS)
-    assert (found, raised) == ({"1.1": ("Cats", "Me.")}, {})
+    survey_of = survey(read_manuscript(path), PATTERNS)
+    assert (survey_of.found, survey_of.raised) == ({"1.1": ("Cats", "Me.")}, {})
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "paragraphs",
+    [
+        [["[Figure 2.1] \v[The loop]\v[Credit: Me.]"]],
+        [["Intro\v [Figure 2.1]\v[The loop]\v[Credit: Me.]"]],
+    ],
+    ids=["space before the break", "space after the break"],
+)
+def test_an_anchored_callout_is_found_beside_a_space_at_a_break(tmp_path, paragraphs):
+    anchored = dict(PATTERNS, callout=r"^\[Figure ([\dIVX]+\.\d+)\]$")
+    path = make_docx(tmp_path / "book.docx", paragraphs)
+    assert figures(read_manuscript(path), anchored) == {"2.1": ("The loop", "Me.")}
 
 
 @pytest.mark.parametrize("mark", ["superscript", "footnoteReference", "endnoteReference"])
