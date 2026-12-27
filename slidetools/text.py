@@ -7,7 +7,7 @@ SPACE = re.compile(r"\s+")
 # What an address may stand straight after, and the punctuation that may stand between an
 # address and the next white space without being part of it.
 OPENING = "([{<\"'‘“—–"
-CLOSING = ".,;:!?…)]}>\"'’”"
+CLOSING = ".,;:!?)]}>\"'’”"  # not "…": an address before it has been cut short
 # What takes no space before it, or after it, where a colour word is taken out.
 BEFORE_NO_SPACE = ("", ".", ",", ";", ":", "!", "?", "…", ")", "]", "}", "’", "”")
 AFTER_NO_SPACE = ("(", "[", "{", "‘", "“")
@@ -24,13 +24,33 @@ def contains(text, wanted):
     return bool(wanted) and wanted in normal(text)
 
 
+def contains_whole(text, wanted):
+    """Whether `text` holds `wanted` with no letter or figure straight before or after it;
+    both normalised, never for empty `wanted`."""
+    wanted = normal(wanted)
+    pattern = rf"(?<![^\W_]){re.escape(wanted)}(?![^\W_])"
+    return bool(wanted) and bool(re.search(pattern, normal(text)))
+
+
+def _standing(address):
+    """The pattern for `address` where it stands by itself."""
+    before = rf"(?<![^\s{re.escape(OPENING)}])"
+    after = rf"(?=[{re.escape(CLOSING)}]*(?:\s|$|[—–]))"
+    return before + re.escape(address) + after
+
+
 def contains_address(text, address):
     """Whether `text` holds the whole `address`, not as part of a longer one; both normalised,
     never for an empty address."""
     address = normal(address)
-    before = rf"(?<![^\s{re.escape(OPENING)}])"
-    after = rf"(?=[{re.escape(CLOSING)}]*(?:\s|$|[—–]))"
-    return bool(address) and bool(re.search(before + re.escape(address) + after, normal(text)))
+    return bool(address) and bool(re.search(_standing(address), normal(text)))
+
+
+def other_addresses(text, address):
+    """Each `http` address in `text` that is not `address`, once each, in order."""
+    rest = re.sub(_standing(normal(address)), " ", normal(text))
+    found = re.findall(r"https?://\S*", rest, flags=re.IGNORECASE)
+    return list(dict.fromkeys(other.rstrip(CLOSING + "—–") for other in found))
 
 
 def set_aside(text, words):
@@ -51,8 +71,9 @@ def set_aside(text, words):
         return match.group()
 
     def remove_words(match):
-        rest, removed = re.subn(word, "", match.group(), flags=re.IGNORECASE)
-        return ", " if rest.count(",") > removed else _space_after_removal(match)
+        # A comma on each side parted what stood before from what follows: one stays.
+        between = match.group().startswith(",") and match.group().endswith(",")
+        return ", " if between else _space_after_removal(match)
 
     text = re.sub(r"\s*\(([^()]*)\)\s*", empty_parentheses, text)
     with_commas = rf",?\s*{word}(?:\s*,?\s*{word})*\s*,?"

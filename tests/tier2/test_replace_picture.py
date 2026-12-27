@@ -770,7 +770,6 @@ def test_a_disk_error_flushing_the_new_deck_prevents_publication(book, capsys, m
 # Turned pictures, shared images, the stop message and the shear refusal.
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_turned_picture_in_an_evenly_resized_group_is_replaced(book, capsys):
     def wrap(inner):
         turned = inner.replace("<p:spPr><a:xfrm>", '<p:spPr><a:xfrm rot="1800000">')
@@ -786,7 +785,6 @@ def test_a_turned_picture_in_an_evenly_resized_group_is_replaced(book, capsys):
     assert b'rot="1800000"' in _parts(book["out"])["ppt/slides/slide1.xml"]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_refusal_of_a_sheared_group_names_it_and_the_way_on(book, capsys):
     _grouped_deck(book, lambda inner: picture_group(
         picture_group(inner, 5, 1000, 1000, rotation=2700000), 6, 2000, 1000,
@@ -813,7 +811,6 @@ def _replace_slide_2(book, capsys, parts):
     return out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_image_another_slide_names_with_other_capitals_is_kept(book, capsys):
     parts = _parts(book["deck"])
     parts[THIRD] = parts[THIRD].replace(b"image2.png", b"Image1.png")
@@ -822,7 +819,6 @@ def test_an_image_another_slide_names_with_other_capitals_is_kept(book, capsys):
     assert "ppt/media/image1.png" in _names(book["out"])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_image_another_slide_names_with_a_percent_escape_is_kept(book, capsys):
     parts = _parts(book["deck"])
     parts["ppt/media/image 1.png"] = parts.pop("ppt/media/image1.png")
@@ -834,7 +830,6 @@ def test_an_image_another_slide_names_with_a_percent_escape_is_kept(book, capsys
     assert "ppt/media/image 1.png" in _names(book["out"])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("written", ["prefixed", "single quotes"])
 def test_an_image_named_by_rels_the_pattern_cannot_read_is_kept(book, capsys, written):
     parts = _parts(book["deck"])
@@ -850,7 +845,6 @@ def test_an_image_named_by_rels_the_pattern_cannot_read_is_kept(book, capsys, wr
     assert "Kept ppt/media/image1.png: another part of the deck uses it" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "stop, code, said",
     [
@@ -875,7 +869,6 @@ def test_a_stop_after_the_deck_is_in_place_says_where_it_is(
     assert (got, err) == (code, said.format(out=book["out"]))
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("hard_links", [True, False])
 def test_a_stop_just_as_the_deck_is_named_says_where_it_is(book, capsys, monkeypatch, hard_links):
     link, rename = os.link, os.replace

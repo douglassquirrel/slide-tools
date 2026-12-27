@@ -8,10 +8,18 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from urllib.parse import unquote
 
 from slidetools import cli
 from slidetools.cli import Refusal
-from slidetools.deck import DeckError, read_deck, read_entries, rels_name, target_part
+from slidetools.deck import (
+    DeckError,
+    read_deck,
+    read_entries,
+    relationships,
+    rels_name,
+    target_part,
+)
 from slidetools.images import CONTENT_TYPES, image_kind, image_size
 from slidetools.package import (
     add_relationship,
@@ -226,15 +234,28 @@ def _first_embed(picture):
 
 
 def _used_elsewhere(parts, changed, target):
+    """Whether any relationships part names `target`, whatever its capitals or `%20`, read as
+    text and by the XML parser, so that no way of writing one hides it."""
+    now = {**parts, **changed}
+    wanted = _same_part(target)
     for name in parts:
         if not name.endswith(".rels"):
             continue
-        data = changed.get(name, parts[name]).decode("utf-8", "replace")
         folder = posixpath.dirname(posixpath.dirname(name))
         source = posixpath.join(folder, posixpath.basename(name)[: -len(".rels")])
-        if target in _targets(data, source).values():
+        named = list(_targets(now[name].decode("utf-8", "replace"), source).values())
+        try:
+            named += relationships(now, source, name).values()
+        except DeckError:
+            pass  # not well-formed XML: what the text shows is all there is to go by
+        if wanted in map(_same_part, named):
             return True
     return False
+
+
+def _same_part(name):
+    """What two names of one part have in common."""
+    return unquote(name).casefold()
 
 
 def _relative(part, target):
@@ -306,6 +327,14 @@ def _render(renderer, svg_path, placed):
     return data
 
 
+def _is_the_file(path, made):
+    """Whether what is at `path` is the file that `made` (an os.stat) describes."""
+    try:
+        return os.path.samestat(os.stat(path), made)
+    except OSError:
+        return False
+
+
 def _publish(temporary, out):
     """Give the finished file `temporary` the name `out`, only if nobody has it."""
     try:
@@ -351,8 +380,13 @@ def _write(args, entries, changed, dropped, added):
                     archive.writestr(info, data)
             file.flush()
             os.fsync(file.fileno())
-        _publish(temporary, out)
-        args.output_written = True
+        made = os.stat(temporary)
+        try:
+            _publish(temporary, out)
+        finally:
+            # Also after a stop or an error just as the name was given: is it our file there?
+            if _is_the_file(out, made):
+                args.output_written = out
     finally:
         try:
             os.unlink(temporary)

@@ -68,7 +68,8 @@ def placement(xml, number, frame, size):
         if parent.tag == f"{P}grpSp":
             transform = parent.find(f"{P}grpSpPr/{A}xfrm")
             if transform is not None:
-                groups.append(transform)
+                named = parent.find(f"{P}nvGrpSpPr/{P}cNvPr")
+                groups.append(("" if named is None else named.get("name", ""), transform))
         parent = parents[parent]
     if not groups:
         placed = fit(frame, size)
@@ -78,12 +79,17 @@ def placement(xml, number, frame, size):
     center = (x + width / 2, y + height / 2)
     transform = picture.find(f"{P}spPr/{A}xfrm")
     axes = [_rotate(axis, transform) for axis in ((1, 0), (0, 1))]
-    for group in groups:
+    sheared_by = None
+    for name, group in groups:
         center, axes = _transform_group(group, center, axes)
+        if sheared_by is None and _sheared(axes):
+            sheared_by = name
+    if _sheared(axes):
+        raise PictureError(
+            f"the group transforms shear the picture (group “{sheared_by}”); ungroup it first,"
+            " then run this again"
+        )
     sx, sy = (math.hypot(*axis) for axis in axes)
-    dot = sum(a * b for a, b in zip(*axes))
-    if not math.isclose(dot, 0, abs_tol=1e-12 * sx * sy):
-        raise PictureError("the group transforms shear the picture")
 
     placed = fit(frame, (size[0] / sx, size[1] / sy))
     if min(placed[2:]) <= 0:
@@ -91,6 +97,14 @@ def placement(xml, number, frame, size):
     old_on_slide = _display_frame(center, (width * sx, height * sy))
     new_on_slide = _display_frame(center, (placed[2] * sx, placed[3] * sy))
     return placed, old_on_slide, new_on_slide
+
+
+def _sheared(axes):
+    """Whether the two axes are out of square by more than the eye would see: a group's size
+    is in whole units, so an even resize is never quite even."""
+    sx, sy = (math.hypot(*axis) for axis in axes)
+    dot = sum(a * b for a, b in zip(*axes))
+    return not math.isclose(dot, 0, abs_tol=1e-3 * sx * sy)
 
 
 def _rotate(point, transform):

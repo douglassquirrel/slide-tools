@@ -31,7 +31,6 @@ def _fails(report):
     return [line for line in report.lines if line.startswith("FAIL")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_good_book_passes_with_every_check_listed(tmp_path):
     report, paths = _run(tmp_path)
     g, c = paths["grey"], paths["colour"]
@@ -417,7 +416,6 @@ def test_the_same_figure_written_out_twice_is_not_a_fail(tmp_path):
     assert report.fails == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_with_no_figure_is_noted_though_its_number_is_found_elsewhere(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.1]", "[Caption with no credit]"]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -428,7 +426,6 @@ def test_a_callout_with_no_figure_is_noted_though_its_number_is_found_elsewhere(
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_callout_in_one_paragraph_is_looked_at(tmp_path):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[2] = "[Figure 1.1] [Figure 1.2]"
@@ -440,7 +437,6 @@ def test_a_second_callout_in_one_paragraph_is_looked_at(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_quoted_in_running_text_whose_figure_is_found_is_not_noted(tmp_path):
     manuscript = samples.MANUSCRIPT + ["As [Figure 2.1] shows, cats stray."]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -496,7 +492,6 @@ def _raised_line(number, digits, caption):
             f" “{caption}” (not a note reference)")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("mark", ["superscript", "raised"])
 def test_raised_digits_dropped_from_a_caption_are_noted(tmp_path, mark):
     manuscript = list(samples.MANUSCRIPT)
@@ -525,7 +520,6 @@ def _others(report):
     return [line.split(": ", 2)[-1] for line in report.lines if "another address" in line]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_wrong_address_beside_the_right_one_is_noted(tmp_path):
     grey = spoiled(
         slides(), 4,
@@ -553,7 +547,6 @@ def test_the_right_address_with_punctuation_is_no_other_address(tmp_path, shown)
     assert (report.fails, _others(report)) == (0, [])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_address_cut_short_with_an_ellipsis_is_not_the_address(tmp_path):
     grey = spoiled(slides(), 4, texts=["QR code 1.1", "https://cats.example/1…"])
     report, paths = _run(tmp_path, decks=("grey",), grey=grey)
@@ -567,7 +560,6 @@ def test_an_address_cut_short_with_an_ellipsis_is_not_the_address(tmp_path):
 # A caption or credit counts only where it stands by itself.
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "caption, credit, lacking",
     [
@@ -597,7 +589,6 @@ def test_a_caption_among_quotes_and_brackets_passes(tmp_path):
 # A listed title that ends in a figure does not take in longer numbers.
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_picture_slide_entry_ending_in_a_figure_leaves_longer_numbers_alone(tmp_path):
     grey = slides() + [{"texts": ["Table 2.10 - overview"], "notes": "none"}]
     report, _ = _run(tmp_path, decks=("grey",), grey=grey)

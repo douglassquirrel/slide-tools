@@ -33,7 +33,6 @@ def _run(capsys, argv):
     return code, out, err
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_good_pair_passes_with_exit_0(tmp_path, capsys):
     code, out, err = _run(capsys, _args(_book(tmp_path)))
     assert (code, err) == (0, "")
@@ -48,7 +47,6 @@ def test_a_fail_exits_1_with_the_count(tmp_path, capsys):
     assert out.splitlines()[-1] == "RESULT: 2 FAIL(S)"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_quiet_prints_only_fail_and_note_lines_and_the_result(tmp_path, capsys):
     paths = _book(tmp_path, grey=spoiled(slides(), 1, pictures=0))
     code, out, _ = _run(capsys, _args(paths, "-q", decks=("grey",)))
@@ -77,7 +75,6 @@ def test_json_prints_one_object_with_every_check(tmp_path, capsys):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_with_quiet_leaves_out_the_ok_checks(tmp_path, capsys):
     _, out, _ = _run(capsys, _args(_book(tmp_path), "--json", "-q", decks=("grey",)))
     assert [c["status"] for c in json.loads(out)["checks"]] == ["NOTE", "NOTE", "NOTE"]

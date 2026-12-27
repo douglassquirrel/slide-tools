@@ -115,7 +115,7 @@ def relationships(parts, part, path):
         return {}
     out = {}
     for rel in parse(parts, name, path).iter(f"{REL}Relationship"):
-        if rel.get("TargetMode") == "External":
+        if rel.get("TargetMode") == "External" or rel.get("Target") is None:
             continue
         out[rel.get("Id")] = target_part(part, rel.get("Target"))
     return out

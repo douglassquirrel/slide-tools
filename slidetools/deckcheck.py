@@ -4,7 +4,15 @@ import os
 import re
 
 from slidetools.manuscript import addresses, survey
-from slidetools.text import alt_text, contains, contains_address, normal, set_aside
+from slidetools.text import (
+    alt_text,
+    contains,
+    contains_address,
+    contains_whole,
+    normal,
+    other_addresses,
+    set_aside,
+)
 
 STATUS = {"OK": "OK  ", "FAIL": "FAIL", "NOTE": "NOTE"}
 
@@ -40,8 +48,8 @@ class Report:
 def check(decks, paragraphs, settings, manuscript_name=""):
     """A Report on `decks` (one or two read Decks) against the manuscript's `paragraphs`."""
     report = Report()
-    found, unfound, clashing = (
-        survey(paragraphs, settings["figures"]) if "figures" in settings else ({}, [], [])
+    found, unfound, clashing, raised = (
+        survey(paragraphs, settings["figures"]) if "figures" in settings else ({}, [], [], {})
     )
     found_addresses = addresses(paragraphs, settings["qr"]["address"]) if "qr" in settings else []
     report.add(
@@ -53,6 +61,12 @@ def check(decks, paragraphs, settings, manuscript_name=""):
             "NOTE",
             f"manuscript {manuscript_name}: Figure {number} has a callout but no caption and"
             " credit after it",
+        )
+    for number, digits in raised.items():
+        report.add(
+            "NOTE",
+            f"manuscript {manuscript_name}: Figure {number}: a raised “{digits}” was dropped from"
+            f" the end of the caption “{found[number][0]}” (not a note reference)",
         )
     for number in clashing:
         report.add(
@@ -118,8 +132,14 @@ def _deck(report, deck, settings, found, found_addresses):
 
 
 def _is_picture_slide(settings, title):
-    starts = settings.get("picture_slides", [])
-    return any(normal(title).startswith(normal(start)) for start in starts)
+    title = normal(title)
+    return any(_begins(title, normal(start)) for start in settings.get("picture_slides", []))
+
+
+def _begins(title, start):
+    """Whether `title` begins with `start`; "Figure 1.1" does not begin "Figure 1.10"."""
+    longer_number = start[-1:].isdecimal() and title[len(start) : len(start) + 1].isdecimal()
+    return title.startswith(start) and not longer_number
 
 
 def _match(settings, section, title):
@@ -135,12 +155,12 @@ def _figure(report, where, slide, number, found, setting, alt, required):
     else:
         caption, credit = found[number]
         report.check(
-            contains(slide.text, caption),
+            contains_whole(slide.text, caption),
             f"{where}: caption as in the manuscript",
             f"the slide lacks “{caption}”",
         )
         report.check(
-            contains(slide.text, credit),
+            contains_whole(slide.text, credit),
             f"{where}: credit line as in the manuscript",
             f"the slide lacks “{credit}”",
             soft=any(contains(credit, text) for text in setting["placeholders"]),
@@ -163,7 +183,12 @@ def _qr(report, where, slide, chapter, found_addresses, setting, alt, required):
         ]
         why = "the " + " and the ".join(lacking) + (" lack it" if len(lacking) > 1 else " lacks it")
         report.check(not lacking, f"{message} ({address})", why)
-    left = [text for text in setting["placeholders"] if contains(slide.notes, text)]
+        others = other_addresses(f"{slide.text}\n{slide.notes}", address)
+        if others:
+            report.add(
+                "NOTE", f"{where}: another address on the slide or in its notes: {', '.join(others)}"
+            )
+    left =[text for text in setting["placeholders"] if contains(slide.notes, text)]
     if setting["placeholders"]:
         report.check(
             not left,

@@ -18,12 +18,13 @@ class ManuscriptError(Exception):
 
 class _Paragraph(str):
     """A paragraph's text, with `marked`: the positions in it of characters that Word has
-    raised or marks as a note; and `breaks`: the positions of the spaces that stand for a
-    line break."""
+    raised or marks as a note; `referred`: those that are a note's own reference; and
+    `breaks`: the positions of the spaces that stand for a line break."""
 
-    def __new__(cls, text, marked, breaks=()):
+    def __new__(cls, text, marked, referred, breaks=()):
         paragraph = super().__new__(cls, text)
         paragraph.marked = marked
+        paragraph.referred = referred
         paragraph.breaks = breaks
         return paragraph
 
@@ -93,8 +94,12 @@ def _raised_styles(root):
     return {ident for ident in styles if raised(ident, set())}
 
 
+def _holds_reference(run):
+    return any(child.tag in NOTE_REFERENCES for child in run)
+
+
 def _is_note_run(run, raised_styles):
-    if any(child.tag in NOTE_REFERENCES for child in run):
+    if _holds_reference(run):
         return True
     properties = run.find(f"{W}rPr")
     said = _raises(properties)
@@ -106,11 +111,15 @@ def _is_note_run(run, raised_styles):
 
 def _paragraph(node, raised_styles):
     note_texts = set()
+    reference_texts = set()
     for run in node.iter(f"{W}r"):
         if _is_note_run(run, raised_styles):
             note_texts.update(run.iter(f"{W}t"))
+        if _holds_reference(run):
+            reference_texts.update(run.iter(f"{W}t"))
     pieces = []
     marked = set()
+    referred = set()
     breaks = []
     offset = 0
     for child in node.iter():
@@ -125,40 +134,47 @@ def _paragraph(node, raised_styles):
             continue
         if child in note_texts:
             marked.update(range(offset, offset + len(text)))
+        if child in reference_texts:
+            referred.update(range(offset, offset + len(text)))
         pieces.append(text)
         offset += len(text)
-    return _Paragraph("".join(pieces), marked, breaks)
+    return _Paragraph("".join(pieces), marked, referred, breaks)
 
 
 def _split_at_breaks(paragraph):
     """The lines of `paragraph` that are not blank, each keeping which of its characters are
     marked."""
-    marked = getattr(paragraph, "marked", ())
     lines = []
     start = 0
     for end in (*getattr(paragraph, "breaks", ()), len(paragraph)):
         text = paragraph[start:end]
         if text.strip():
-            lines.append(_Paragraph(text, {at - start for at in marked if start <= at < end}))
+            marked, referred = (
+                {at - start for at in getattr(paragraph, kind, ()) if start <= at < end}
+                for kind in ("marked", "referred")
+            )
+            lines.append(_Paragraph(text, marked, referred))
         start = end + 1
     return lines
 
 
 def _caption_text(match, paragraph):
     """The caption that `match` found in the stripped `paragraph`, without a note number at
-    its end."""
+    its end; and the digits so dropped that are raised but no note reference."""
     text = match.group(1).rstrip()
     start = len(paragraph) - len(paragraph.lstrip()) + match.start(1)
     marked = getattr(paragraph, "marked", ())
+    referred = getattr(paragraph, "referred", ())
     end = len(text)
     while end and text[end - 1].isdecimal() and start + end - 1 in marked:
         end -= 1
-    return text[:end].strip()
+    raised = "".join(text[at] for at in range(end, len(text)) if start + at not in referred)
+    return text[:end].strip(), raised
 
 
 def _figure_after(lines, index, patterns):
-    """(caption, credit) from the two lines after `lines[index]`, or None. A line holding a
-    callout is not a caption or a credit."""
+    """(caption, credit, raised digits dropped from the caption) from the two lines after
+    `lines[index]`, or None. A line holding a callout is not a caption or a credit."""
     callout, caption, credit = patterns
     if index + 2 >= len(lines):
         return None
@@ -168,12 +184,13 @@ def _figure_after(lines, index, patterns):
         return None
     if callout.search(lines[index + 1]) or callout.search(lines[index + 2]):
         return None
-    return _caption_text(captioned, lines[index + 1]), credited.group(1).strip()
+    text, raised = _caption_text(captioned, lines[index + 1])
+    return text, credited.group(1).strip(), raised
 
 
 def _callouts(paragraphs, patterns):
     """(number, alone, figure) for each callout, in order: `alone` if it is the whole of its
-    line, `figure` the (caption, credit) it begins or None. The first callout of a paragraph
+    line, `figure` what it begins (see _figure_after) or None. The first callout of a paragraph
     takes the two paragraphs after it; where that gives no figure, the first callout of each
     of its lines takes the two lines after it."""
     compiled = [re.compile(patterns[name]) for name in ("callout", "caption", "credit")]
@@ -201,22 +218,26 @@ def _callouts(paragraphs, patterns):
 
 
 def survey(paragraphs, patterns):
-    """What the manuscript says of its figures: (found, unfound, clashing). `found` is
-    number -> (caption, credit); `unfound` the number of each callout that begins no figure,
-    except one quoted in running text whose figure is found; `clashing` the numbers whose
-    figures differ in caption or credit."""
+    """What the manuscript says of its figures: (found, unfound, clashing, raised). `found`
+    is number -> (caption, credit); `unfound` the number of each callout that begins no
+    figure, except one quoted in running text whose figure is found; `clashing` the numbers
+    whose figures differ in caption or credit; `raised` number -> the raised digits, no note
+    reference, dropped from the caption in `found`."""
     callouts = list(_callouts(paragraphs, patterns))
     found = {}
+    raised = {}
     versions = {}
     for number, _, figure in callouts:
         if figure:
-            found[number] = figure
-            versions.setdefault(number, set()).add(tuple(map(normal, figure)))
+            found[number] = figure[:2]
+            raised[number] = figure[2]
+            versions.setdefault(number, set()).add(tuple(map(normal, figure[:2])))
     unfound = [
         number for number, alone, figure in callouts
         if not figure and (alone or number not in found)
     ]
-    return found, unfound, [number for number, seen in versions.items() if len(seen) > 1]
+    clashing = [number for number, seen in versions.items() if len(seen) > 1]
+    return found, unfound, clashing, {n: digits for n, digits in raised.items() if digits}
 
 
 def figures(paragraphs, patterns):

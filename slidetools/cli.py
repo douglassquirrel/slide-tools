@@ -27,13 +27,19 @@ def run(name, parser, work, argv):
         print(f"{name}: {refusal}", file=sys.stderr)
         return refusal.code
     except KeyboardInterrupt:
-        print(f"{name}: stopped", file=sys.stderr)
+        print(f"{name}: stopped{_written(args)}", file=sys.stderr)
         return 130
     except Exception as error:  # noqa: BLE001 never a traceback (non-negotiable 5)
-        write_status = "" if getattr(args, "output_written", False) else "; nothing was written"
         print(
-            f"{name}: unexpected error ({type(error).__name__}: {error}){write_status}."
+            f"{name}: unexpected error ({type(error).__name__}: {error})"
+            f"{_written(args) or '; nothing was written'}."
             " Please report it with the command you ran.",
             file=sys.stderr,
         )
         return 3
+
+
+def _written(args):
+    """Where the new deck is, if the command got as far as naming one (args.output_written)."""
+    path = getattr(args, "output_written", None)
+    return f"; the new deck is at {path}" if path else ""
