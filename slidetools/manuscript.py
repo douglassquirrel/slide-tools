@@ -98,6 +98,34 @@ def _holds_reference(run):
     return any(child.tag in NOTE_REFERENCES for child in run)
 
 
+def _cross_references(node):
+    """The w:t elements that are a NOTEREF field's result: a reference to a note."""
+    texts = set()
+    fields = []  # [instruction, whether the result has begun] for each field open
+    for child in node.iter():
+        if child.tag == f"{W}fldSimple" and _is_noteref(child.get(f"{W}instr", "")):
+            texts.update(child.iter(f"{W}t"))
+        elif child.tag == f"{W}fldChar":
+            kind = child.get(f"{W}fldCharType")
+            if kind == "begin":
+                fields.append(["", False])
+            elif kind == "separate" and fields:
+                fields[-1][1] = True
+            elif kind == "end" and fields:
+                fields.pop()
+        elif child.tag == f"{W}instrText" and fields:
+            fields[-1][0] += child.text or ""
+        elif child.tag == f"{W}t" and any(
+            begun and _is_noteref(instruction) for instruction, begun in fields
+        ):
+            texts.add(child)
+    return texts
+
+
+def _is_noteref(instruction):
+    return instruction.split()[:1] == ["NOTEREF"]
+
+
 def _is_note_run(run, raised_styles):
     if _holds_reference(run):
         return True
@@ -111,7 +139,7 @@ def _is_note_run(run, raised_styles):
 
 def _paragraph(node, raised_styles):
     note_texts = set()
-    reference_texts = set()
+    reference_texts = _cross_references(node)
     for run in node.iter(f"{W}r"):
         if _is_note_run(run, raised_styles):
             note_texts.update(run.iter(f"{W}t"))

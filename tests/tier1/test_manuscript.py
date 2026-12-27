@@ -109,7 +109,6 @@ def _run_of(inside, properties=""):
     return f"<w:r>{properties}{inside}</w:r>"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "field",
     [
