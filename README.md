@@ -40,10 +40,11 @@ check-deck grey-deck.pptx colour-deck.pptx --manuscript book.docx --settings set
 
 ```
 NOTE manuscript book.docx: 2 figures, 2 addresses
-NOTE manuscript book.docx: Figure 1.1: a raised “3” was dropped from the end of the caption “A cat ignoring a sheepdog” (not a note reference)
 NOTE grey-deck.pptx: 6 slides, 0.0 MB
+NOTE grey-deck.pptx slide 2, Figure 1.1: the manuscript's caption ends in a raised “3” that is no note reference; the slide has “A cat ignoring a sheepdog”
 FAIL grey-deck.pptx slide 3, Figure 2.1: credit line as in the manuscript: the slide lacks “Diagram by the author.”
 NOTE colour-deck.pptx: 6 slides, 0.0 MB
+NOTE colour-deck.pptx slide 2, Figure 1.1: the manuscript's caption ends in a raised “3” that is no note reference; the slide has “A cat ignoring a sheepdog”
 FAIL both decks' text and notes are the same apart from the colour words: slide 3 differs
 RESULT: 2 FAIL(S)
 ```
@@ -135,13 +136,16 @@ In the manuscript, a paragraph matching `callout` followed by one matching `capt
 matching `credit` is a figure; where the paragraphs give none, so is a line matching `callout`
 followed by the two lines after it, a paragraph being split at its line breaks (Shift+Return). A
 paragraph with a callout in it is never taken as a caption or credit. Each pattern's group is what
-is kept. Each callout that begins no figure is named in a NOTE (one quoted in running text is not,
-if its figure is found). A figure number whose figures differ in caption or credit is a FAIL. A
-number at the end of a caption is dropped only when Word has it raised (superscript or a raised
-position, set on it or by its character style) or as a footnote or endnote reference; raised digits
-that are no note reference are named in a NOTE with the caption. A number in ordinary type stays
-part of the caption. Each figure slide must contain its caption and credit, with no letter or
-figure straight before or after either, and have alt text. No picture is a NOTE unless
+is kept. A figure called out by itself on its line, and found nowhere, is a FAIL: it may be
+unfinished. Any other callout that begins no figure is named in a NOTE (one quoted in running text
+is not, if its figure is found). A figure number whose figures differ in caption or credit is a
+FAIL. A number at the end of a caption is dropped only when Word has it raised (superscript or a
+raised position, set on it or by its character style) or as a footnote or endnote reference. Raised
+digits that are no note reference may belong to the caption ("m²"): the slide may show them or not,
+and a NOTE says which it has. A number in ordinary type stays part of the caption. Each figure
+slide must contain its caption and credit, with no letter or figure straight before or after either
+(nor, after one that ends in a figure, a longer number such as "2025–26" or "3.5"), and have alt
+text. No picture is a NOTE unless
 `picture_slides` names the slide, in which case it is a FAIL. A figure slide with no figure in
 the manuscript fails, and so does a manuscript figure with no slide. A credit in the manuscript
 containing one of `placeholders` (optional) makes that slide's credit check a NOTE.
@@ -150,10 +154,11 @@ containing one of `placeholders` (optional) makes that slide's credit check a NO
 group). The Nth match of `address` in the manuscript is chapter N's address (the group).
 The slide's text and its notes must both contain the whole address: before it the start, white
 space, an opening bracket or quote or a dash; after it nothing but closing punctuation up to
-white space, a dash or the end (an address followed by "…" has been cut short, and does not
-count). Any other `http` address on the slide or in its notes is named in a NOTE. Its notes must
-have alt text, and none of `placeholders` (optional) may be left in its notes. Every address in
-the manuscript must have its QR slide.
+white space, a dash or the end (an address followed by "…" or "..." has been cut short, and does
+not count). Any other `http` address on the slide or in its notes is named in a NOTE. Its notes
+must have alt text, and none of `placeholders` (optional) may be left in its notes. Every address
+in the manuscript must have its QR slide; one that an earlier chapter's slide already carries is
+not asked for again.
 No picture is a NOTE unless `picture_slides` names the slide, in which case it is a FAIL.
 
 **Two decks** must have the same number of slides, and each slide the same text and notes once
@@ -249,7 +254,7 @@ is made up by `tests/deckkit.py` and `tests/samples.py`, and `rsvg-convert` is r
 stand-in, `tests/stubs/rsvg-convert`, that `tests/conftest.py` links onto each test's `PATH`.
 `tests/tier1/` tests the readers, the settings, the text rules, the checks, image sizes, fitting
 and the XML edits; `tests/tier2/` runs the commands as a user does, mostly by calling their
-`main`, a few as programs. No test is slow. Coverage: 98% of lines (27 December 2026), 297 tests,
+`main`, a few as programs. No test is slow. Coverage: 98% of lines (27 December 2026), 318 tests,
 about 4 seconds.
 
 **Manual checks (Tier 3)**, read only, against a book's real decks:
@@ -277,10 +282,12 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 ## Notes for users
 
 - 27 December 2026: run `check-deck` again on anything that passed before. A figure number used for
-  two different figures now fails; a figure typed as one paragraph with line breaks is found again;
-  an address in the manuscript with no QR slide fails; a caption or credit inside a longer one no
-  longer passes. New NOTEs name raised digits dropped from a caption and any other address on a QR
-  slide. Decks that differ only in colour words no longer fail over commas, and a
+  two different figures now fails, and so does a figure called out by itself whose caption and
+  credit are not found; a figure typed as one paragraph with line breaks is found again; an address
+  in the manuscript with no QR slide fails; a caption or credit inside a longer one, or one ending
+  in a figure inside a longer number, no longer passes. A caption ending in raised digits ("m²")
+  passes with or without them, and a NOTE says which the slide has; another address on a QR slide
+  is a NOTE too. Decks that differ only in colour words no longer fail over commas, and a
   `picture_slides` entry ending in a figure no longer takes in longer numbers.
 - 27 December 2026: `replace-picture` replaces a turned picture in an evenly resized group, keeps an
   image another part names with other capitals or `%20`, names the group it refuses, and says
