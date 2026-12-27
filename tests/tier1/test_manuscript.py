@@ -2,7 +2,7 @@
 
 import pytest
 
-from slidetools.manuscript import ManuscriptError, addresses, figures, read_manuscript
+from slidetools.manuscript import ManuscriptError, addresses, figures, read_manuscript, survey
 from tests.deckkit import make_docx
 
 PATTERNS = {
@@ -100,6 +100,43 @@ def test_a_tab_is_kept_and_a_line_break_is_space_within_a_paragraph(tmp_path):
     )
     path = write_zip(tmp_path / "m.docx", {"word/document.xml": xml.encode()})
     assert read_manuscript(path) == ["[Figure 1.1] a\tb"]
+
+
+RAISED = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>'
+
+
+def _run_of(inside, properties=""):
+    return f"<w:r>{properties}{inside}</w:r>"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize(
+    "field",
+    [
+        '<w:fldSimple w:instr=" NOTEREF _Ref1 \\f ">' + _run_of("<w:t>3</w:t>", RAISED)
+        + "</w:fldSimple>",
+        _run_of('<w:fldChar w:fldCharType="begin"/>')
+        + _run_of("<w:instrText> NOTE</w:instrText>")
+        + _run_of("<w:instrText>REF _Ref1 \\f </w:instrText>")
+        + _run_of('<w:fldChar w:fldCharType="separate"/>')
+        + _run_of("<w:t>3</w:t>", RAISED)
+        + _run_of('<w:fldChar w:fldCharType="end"/>'),
+    ],
+    ids=["simple", "complex"],
+)
+def test_a_noteref_field_is_a_note_reference_not_just_raised_digits(tmp_path, field):
+    from tests.deckkit import write_zip
+
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = (
+        "<w:p>" + _run_of("<w:t>[Figure 1.1]</w:t>") + "</w:p>"
+        + "<w:p>" + _run_of("<w:t>[Cats</w:t>") + field + _run_of("<w:t>]</w:t>") + "</w:p>"
+        + "<w:p>" + _run_of("<w:t>[Credit: Me.]</w:t>") + "</w:p>"
+    )
+    xml = f'<w:document xmlns:w="{w}"><w:body>{body}</w:body></w:document>'
+    path = write_zip(tmp_path / "m.docx", {"word/document.xml": xml.encode()})
+    found, _, _, raised = survey(read_manuscript(path), PATTERNS)
+    assert (found, raised) == ({"1.1": ("Cats", "Me.")}, {})
 
 
 @pytest.mark.parametrize("mark", ["superscript", "footnoteReference", "endnoteReference"])
