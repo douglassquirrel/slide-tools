@@ -40,6 +40,7 @@ check-deck grey-deck.pptx colour-deck.pptx --manuscript book.docx --settings set
 
 ```
 NOTE manuscript book.docx: 2 figures, 2 addresses
+NOTE manuscript book.docx: Figure 1.1: a raised “3” was dropped from the end of the caption “A cat ignoring a sheepdog” (not a note reference)
 NOTE grey-deck.pptx: 6 slides, 0.0 MB
 FAIL grey-deck.pptx slide 3, Figure 2.1: credit line as in the manuscript: the slide lacks “Diagram by the author.”
 NOTE colour-deck.pptx: 6 slides, 0.0 MB
@@ -89,7 +90,8 @@ a line. Its *title* is the first line of that text that is not blank. Its *notes
 its notes. The deck's *title property* is the title in its document properties. The manuscript is
 the paragraphs of the Word file's body, with a line break inside a paragraph read as a space.
 Text is compared with each run of spaces and line breaks taken as one space, and accented
-letters taken as the same however they are encoded.
+letters taken as the same however they are encoded. Slide titles are matched against
+`slide_title` in the same way.
 
 **The settings file.** Each check is made only when its key is in the file. An example, for a book
 whose manuscript gives each figure as three paragraphs, `[Figure 3.2]`, `[The caption]`,
@@ -121,7 +123,7 @@ whose manuscript gives each figure as three paragraphs, `[Figure 3.2]`, `[The ca
 | `title` | The deck's title property and its first slide both contain this text. |
 | `figures` | See Figure slides below. |
 | `qr` | See QR slides below. |
-| `picture_slides` | Slides whose title starts with one of these must hold a picture and alt text. |
+| `picture_slides` | Slides whose title starts with one of these must hold a picture and alt text. One that ends in a figure does not take in longer numbers: "Figure 1.1" is not "Figure 1.10". |
 | `alt_text` | Alt text is what follows `marker` (default `ALT TEXT:`) on its line in the notes, at least `min_length` characters (default 1; 0 takes the marker alone). |
 | `colour_words` | Set aside these words before comparing two decks. See Two decks below. |
 
@@ -130,11 +132,16 @@ table is refused, so a misspelt key is caught.
 
 **Figure slides.** A slide whose title matches `slide_title` is figure N (the pattern's group).
 In the manuscript, a paragraph matching `callout` followed by one matching `caption` and one
-matching `credit` is a figure. Each pattern's group is what is kept. A callout with no caption
-and credit after it is named in a NOTE. A number at the end of a caption is dropped only when
-Word has it raised (superscript or a raised position, set on it or by its character style) or as
-a footnote or endnote reference. A number in ordinary type stays part of the caption. Each figure
-slide must contain its caption and credit and have alt text. No picture is a NOTE unless
+matching `credit` is a figure; where the paragraphs give none, so is a line matching `callout`
+followed by the two lines after it, a paragraph being split at its line breaks (Shift+Return). A
+paragraph with a callout in it is never taken as a caption or credit. Each pattern's group is what
+is kept. Each callout that begins no figure is named in a NOTE (one quoted in running text is not,
+if its figure is found). A figure number whose figures differ in caption or credit is a FAIL. A
+number at the end of a caption is dropped only when Word has it raised (superscript or a raised
+position, set on it or by its character style) or as a footnote or endnote reference; raised digits
+that are no note reference are named in a NOTE with the caption. A number in ordinary type stays
+part of the caption. Each figure slide must contain its caption and credit, with no letter or
+figure straight before or after either, and have alt text. No picture is a NOTE unless
 `picture_slides` names the slide, in which case it is a FAIL. A figure slide with no figure in
 the manuscript fails, and so does a manuscript figure with no slide. A credit in the manuscript
 containing one of `placeholders` (optional) makes that slide's credit check a NOTE.
@@ -143,14 +150,17 @@ containing one of `placeholders` (optional) makes that slide's credit check a NO
 group). The Nth match of `address` in the manuscript is chapter N's address (the group).
 The slide's text and its notes must both contain the whole address: before it the start, white
 space, an opening bracket or quote or a dash; after it nothing but closing punctuation up to
-white space, a dash or the end. Its notes must have alt text, and none of `placeholders`
-(optional) may be left in its notes.
+white space, a dash or the end (an address followed by "…" has been cut short, and does not
+count). Any other `http` address on the slide or in its notes is named in a NOTE. Its notes must
+have alt text, and none of `placeholders` (optional) may be left in its notes. Every address in
+the manuscript must have its QR slide.
 No picture is a NOTE unless `picture_slides` names the slide, in which case it is a FAIL.
 
 **Two decks** must have the same number of slides, and each slide the same text and notes once
 the colour words are set aside. The check names the slides that differ. It ignores case when
-matching whole colour words, and sets aside an adjoining comma and any parentheses left empty
-by the removal. Every other comma counts.
+matching whole colour words, and sets aside the commas beside them and any parentheses left empty
+by the removal; where a comma stood both before and after, one is left. Every other comma
+counts.
 
 ### replace-picture
 
@@ -173,11 +183,12 @@ The new image goes where the old picture was, as large as fits inside the old pi
 without stretching, and centred in it; the frame's rotation is kept and any crop removed. An SVG
 goes in as PowerPoint stores one: the picture shows the PNG, and carries the SVG for programs that
 can show it. The slide's text, notes, alt text and other shapes, and every other slide, are kept
-exactly as they were. The old image is dropped from the new deck if nothing else uses it.
+exactly as they were. The old image is dropped from the new deck if nothing else uses it,
+whatever capitals or `%20` another part writes its name with.
 
 For a picture in a group, the fit uses the frame as it appears on the slide, including any
 resizing by enclosing groups. If the group transforms shear the picture, the tool refuses
-with exit 1.
+with exit 1, naming the group: ungroup it, then run the command again.
 
 ```
 $ replace-picture new-deck.pptx --slide 2 --image cat-scan.jpg --out newer-deck.pptx
@@ -211,10 +222,12 @@ It never prints a Python traceback, and it never writes or changes a file.
 | Exit | When | What to do |
 |---|---|---|
 | 0 | The new deck was written (or, with `--dry-run`, would be). | |
-| 1 | Refused: the deck or image is missing or unreadable; the image is not PNG, JPEG, TIFF or SVG, or its size cannot be read; the fallback is not a PNG; no slide or several match (they are named); the slide has no picture, or several and no `--picture`, or fewer than K; the picture is linked, not held in the deck, or takes its place from the layout; `--out` exists or its folder does not; an SVG with no `--fallback` and no `rsvg-convert`; `rsvg-convert` failed, took over 60 seconds or made no PNG. | The one line on stderr says which, and what to give or install. Nothing was written. |
+| 1 | Refused: the deck or image is missing or unreadable; the image is not PNG, JPEG, TIFF or SVG, or its size cannot be read; the fallback is not a PNG; no slide or several match (they are named); the slide has no picture, or several and no `--picture`, or fewer than K; the picture is linked, not held in the deck, or takes its place from the layout; a group round the picture shears it (ungroup it first) or has no width or height; `--out` exists or its folder does not; an SVG with no `--fallback` and no `rsvg-convert`; `rsvg-convert` failed, took over 60 seconds or made no PNG. | The one line on stderr says which, and what to give or install. Nothing was written. |
 | 2 | Bad arguments (usage is printed), or `--fallback` with an image that is not an SVG. | |
 | 3 | An unexpected error (a bug). | Report it with the command you ran. |
 | 130 | Stopped with Ctrl-C. | |
+
+A stop or an error that comes once the new deck is in place says where it is.
 
 It writes the new deck beside `--out` under a temporary name and puts the completed deck in
 place only if `--out` still does not exist. A forced stop can leave the temporary file behind
@@ -236,8 +249,8 @@ is made up by `tests/deckkit.py` and `tests/samples.py`, and `rsvg-convert` is r
 stand-in, `tests/stubs/rsvg-convert`, that `tests/conftest.py` links onto each test's `PATH`.
 `tests/tier1/` tests the readers, the settings, the text rules, the checks, image sizes, fitting
 and the XML edits; `tests/tier2/` runs the commands as a user does, mostly by calling their
-`main`, a few as programs. No test is slow. Coverage: 98% of lines (26 December 2026), 251 tests,
-about 2.5 seconds.
+`main`, a few as programs. No test is slow. Coverage: 98% of lines (27 December 2026), 297 tests,
+about 4 seconds.
 
 **Manual checks (Tier 3)**, read only, against a book's real decks:
 
@@ -263,6 +276,15 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Notes for users
 
+- 27 December 2026: run `check-deck` again on anything that passed before. A figure number used for
+  two different figures now fails; a figure typed as one paragraph with line breaks is found again;
+  an address in the manuscript with no QR slide fails; a caption or credit inside a longer one no
+  longer passes. New NOTEs name raised digits dropped from a caption and any other address on a QR
+  slide. Decks that differ only in colour words no longer fail over commas, and a
+  `picture_slides` entry ending in a figure no longer takes in longer numbers.
+- 27 December 2026: `replace-picture` replaces a turned picture in an evenly resized group, keeps an
+  image another part names with other capitals or `%20`, names the group it refuses, and says
+  where the new deck is if it is stopped after writing it.
 - 26 December 2026: `check-deck` is stricter, so a deck that passed before may now fail: for a QR
   address that does not stand whole (a longer one that begins or ends with the right one no longer
   passes), a figure whose caption has a line break in Word (now counted), a different number at a
