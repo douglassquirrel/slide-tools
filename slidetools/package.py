@@ -4,7 +4,8 @@ that what is not changed keeps its exact bytes."""
 import re
 
 RID_NUMBER = re.compile(r'\bId="rId(\d+)"')
-MEDIA = re.compile(r"ppt/media/image(\d+)\.[^/]+$")
+# Capitals too: in the package format two names that differ only in them are one name.
+MEDIA = re.compile(r"ppt/media/image(\d+)\.[^/]+$", re.IGNORECASE)
 
 
 def next_rid(rels, also=()):

@@ -31,7 +31,6 @@ def _fails(report):
     return [line for line in report.lines if line.startswith("FAIL")]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_the_good_book_passes_with_every_check_listed(tmp_path):
     report, paths = _run(tmp_path)
     g, c = paths["grey"], paths["colour"]
@@ -84,7 +83,7 @@ def test_a_caption_differing_by_one_word_fails_naming_the_manuscript_caption(tmp
     report, paths = _run(tmp_path, decks=("grey",), grey=grey)
     assert _fails(report) == [
         (f"FAIL {paths['grey']} slide 2, Figure 1.1: caption as in the manuscript:"
-        " the slide lacks “A cat ignoring a sheepdog”")
+        " the slide lacks “A cat ignoring a sheepdog” (with or without the raised “3”)")
     ]
     assert report.result() == "RESULT: 1 FAIL(S)"
 
@@ -256,7 +255,6 @@ def _nowhere(number):
             " (a caption or credit line missing or mistyped)")
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_by_itself_whose_figure_is_nowhere_fails_naming_it(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.2]", "[A caption with no credit]", "[Figure 2.3]"]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -431,7 +429,6 @@ def test_the_same_figure_written_out_twice_is_not_a_fail(tmp_path):
     assert report.fails == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_with_no_figure_is_noted_though_its_number_is_found_elsewhere(tmp_path):
     manuscript = samples.MANUSCRIPT + ["[Figure 2.1]", "[Caption with no credit]"]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -441,7 +438,6 @@ def test_a_callout_with_no_figure_is_noted_though_its_number_is_found_elsewhere(
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_second_callout_in_one_paragraph_is_looked_at(tmp_path):
     manuscript = list(samples.MANUSCRIPT)
     manuscript[2] = "[Figure 1.1] [Figure 1.2]"
@@ -452,7 +448,6 @@ def test_a_second_callout_in_one_paragraph_is_looked_at(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_callout_quoted_in_running_text_whose_figure_is_found_is_not_noted(tmp_path):
     manuscript = samples.MANUSCRIPT + ["As [Figure 2.1] shows, cats stray."]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -468,7 +463,6 @@ def test_a_one_paragraph_figure_needs_its_slide(tmp_path, has_slide):
     assert _fails(report) == ([] if has_slide else [missing])
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_qr_slide_taken_out_fails(tmp_path):
     grey = slides()[:4] + slides()[5:]
     report, paths = _run(tmp_path, decks=("grey",), grey=grey)
@@ -478,7 +472,6 @@ def test_a_qr_slide_taken_out_fails(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_every_missing_qr_slide_is_named(tmp_path):
     report, paths = _run(tmp_path, decks=("grey",), grey=slides()[:4])
     assert _fails(report) == [
@@ -487,7 +480,6 @@ def test_every_missing_qr_slide_is_named(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_address_an_earlier_chapters_slide_carries_is_not_counted_again(tmp_path):
     manuscript = samples.MANUSCRIPT + ["See https://cats.example/1 or scan the QR code."]
     report, paths = _run(tmp_path, decks=("grey",), manuscript=manuscript)
@@ -530,7 +522,6 @@ def _energy(tmp_path, mark, shown):
     return _run(tmp_path, decks=("grey",), grey=grey, manuscript=manuscript)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("mark", ["superscript", "raised"])
 @pytest.mark.parametrize("shown", ["Energy per m2", "Energy per m²", "Energy per m"])
 def test_a_caption_ending_in_raised_digits_passes_with_them_or_without(tmp_path, mark, shown):
@@ -541,7 +532,6 @@ def test_a_caption_ending_in_raised_digits_passes_with_them_or_without(tmp_path,
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_caption_with_other_digits_than_the_raised_ones_fails(tmp_path):
     report, paths = _energy(tmp_path, "superscript", "Energy per m3")
     assert _fails(report) == [
@@ -640,7 +630,6 @@ def _revenue(tmp_path, caption, shown):
     return report
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "caption, shown",
     [
@@ -662,7 +651,6 @@ def test_punctuation_after_a_captions_number_still_passes(tmp_path, shown):
     assert _revenue(tmp_path, "Revenue in 2025", shown).fails == 0
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_an_address_cut_short_with_three_full_stops_is_not_the_address(tmp_path):
     grey = spoiled(slides(), 4, texts=["QR code 1.1", "https://cats.example/1..."])
     report, paths = _run(tmp_path, decks=("grey",), grey=grey)

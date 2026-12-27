@@ -109,7 +109,6 @@ def _run_of(inside, properties=""):
     return f"<w:r>{properties}{inside}</w:r>"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "field",
     [
@@ -139,7 +138,6 @@ def test_a_noteref_field_is_a_note_reference_not_just_raised_digits(tmp_path, fi
     assert (survey_of.found, survey_of.raised) == ({"1.1": ("Cats", "Me.")}, {})
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize(
     "paragraphs",
     [

@@ -7,6 +7,8 @@ SPACE = re.compile(r"\s+")
 # What an address may stand straight after, and the punctuation that may stand between an
 # address and the next white space without being part of it.
 OPENING = "([{<\"'‘“—–"
+# A full stop, comma, slash, hyphen or dash with a figure straight after it: more of a number.
+LONGER_NUMBER = r"(?![.,/\-‐-―−]\d)"
 CLOSING = ".,;:!?)]}>\"'’”"  # not "…": an address before it has been cut short
 # What takes no space before it, or after it, where a colour word is taken out.
 BEFORE_NO_SPACE = ("", ".", ",", ";", ":", "!", "?", "…", ")", "]", "}", "’", "”")
@@ -25,17 +27,20 @@ def contains(text, wanted):
 
 
 def contains_whole(text, wanted):
-    """Whether `text` holds `wanted` with no letter or figure straight before or after it;
-    both normalised, never for empty `wanted`."""
+    """Whether `text` holds `wanted` with no letter or figure straight before or after it, nor,
+    after one that ends in a figure, a longer number ("2025–26", "3.5"); both normalised, never
+    for empty `wanted`."""
     wanted = normal(wanted)
-    pattern = rf"(?<![^\W_]){re.escape(wanted)}(?![^\W_])"
+    after = r"(?![^\W_])" + (LONGER_NUMBER if wanted[-1:].isdecimal() else "")
+    pattern = rf"(?<![^\W_]){re.escape(wanted)}{after}"
     return bool(wanted) and bool(re.search(pattern, normal(text)))
 
 
 def _standing(address):
-    """The pattern for `address` where it stands by itself."""
+    """The pattern for `address` where it stands by itself, not cut short."""
     before = rf"(?<![^\s{re.escape(OPENING)}])"
-    after = rf"(?=[{re.escape(CLOSING)}]*(?:\s|$|[—–]))"
+    closing = re.escape(CLOSING)
+    after = rf"(?![{closing}]*\.\.\.)(?=[{closing}]*(?:\s|$|[—–]))"
     return before + re.escape(address) + after
 
 
@@ -50,7 +55,9 @@ def other_addresses(text, address):
     """Each `http` address in `text` that is not `address`, once each, in order."""
     rest = re.sub(_standing(normal(address)), " ", normal(text))
     found = re.findall(r"https?://\S*", rest, flags=re.IGNORECASE)
-    return list(dict.fromkeys(other.rstrip(CLOSING + "—–") for other in found))
+    return list(dict.fromkeys(
+        other if other.endswith("...") else other.rstrip(CLOSING + "—–") for other in found
+    ))
 
 
 def set_aside(text, words):

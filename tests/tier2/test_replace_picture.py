@@ -790,7 +790,6 @@ def test_a_turned_picture_in_an_evenly_resized_group_is_replaced(book, capsys):
 # Images named with a capital, and a disk whose file numbers change.
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_new_picture_never_shares_a_name_with_an_old_one_in_other_capitals(book, capsys):
     parts = {
         name.replace("media/image", "media/Image"): data.replace(b"media/image", b"media/Image")
@@ -806,7 +805,6 @@ def test_a_new_picture_never_shares_a_name_with_an_old_one_in_other_capitals(boo
     assert "Dropped ppt/media/Image1.png: nothing else in the deck uses it" in out
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_a_deck_named_without_trouble_is_known_to_be_written(book, capsys, monkeypatch):
     def failed_print(*args, **kwargs):
         raise OSError("cannot write to stdout")

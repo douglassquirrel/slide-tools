@@ -3,7 +3,7 @@
 import os
 import re
 
-from slidetools.manuscript import addresses, survey
+from slidetools.manuscript import Survey, addresses, survey
 from slidetools.text import (
     alt_text,
     contains,
@@ -15,6 +15,7 @@ from slidetools.text import (
 )
 
 STATUS = {"OK": "OK  ", "FAIL": "FAIL", "NOTE": "NOTE"}
+SUPERSCRIPTS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
 class Report:
@@ -48,40 +49,43 @@ class Report:
 def check(decks, paragraphs, settings, manuscript_name=""):
     """A Report on `decks` (one or two read Decks) against the manuscript's `paragraphs`."""
     report = Report()
-    found, unfound, clashing, raised = (
-        survey(paragraphs, settings["figures"]) if "figures" in settings else ({}, [], [], {})
+    said = (
+        survey(paragraphs, settings["figures"])
+        if "figures" in settings
+        else Survey({}, [], [], [], {})
     )
     found_addresses = addresses(paragraphs, settings["qr"]["address"]) if "qr" in settings else []
     report.add(
         "NOTE",
-        f"manuscript {manuscript_name}: {len(found)} figures, {len(found_addresses)} addresses",
+        f"manuscript {manuscript_name}: {len(said.found)} figures,"
+        f" {len(found_addresses)} addresses",
     )
-    for number in unfound:
+    for number in said.noted:
         report.add(
             "NOTE",
             f"manuscript {manuscript_name}: Figure {number} has a callout but no caption and"
             " credit after it",
         )
-    for number, digits in raised.items():
+    for number in said.nowhere:
         report.add(
-            "NOTE",
-            f"manuscript {manuscript_name}: Figure {number}: a raised “{digits}” was dropped from"
-            f" the end of the caption “{found[number][0]}” (not a note reference)",
+            "FAIL",
+            f"manuscript {manuscript_name}: Figure {number} is called out but no figure for it is"
+            " found; it may be unfinished (a caption or credit line missing or mistyped)",
         )
-    for number in clashing:
+    for number in said.clashing:
         report.add(
             "FAIL",
             f"manuscript {manuscript_name}: Figure {number} is called out twice with a different"
             " caption or credit",
         )
     for deck in decks:
-        _deck(report, deck, settings, found, found_addresses)
+        _deck(report, deck, settings, said, found_addresses)
     if len(decks) == 2:
         _pair(report, decks, settings.get("colour_words", []))
     return report
 
 
-def _deck(report, deck, settings, found, found_addresses):
+def _deck(report, deck, settings, said, found_addresses):
     name = deck.path
     size = os.path.getsize(deck.path) / 1e6
     report.add("NOTE", f"{name}: {len(deck.slides)} slides, {size:.1f} MB")
@@ -104,7 +108,7 @@ def _deck(report, deck, settings, found, found_addresses):
         figure = _match(settings, "figures", slide.title)
         if figure is not None:
             shown.add(figure)
-            _figure(report, where, slide, figure, found, settings["figures"], alt, required)
+            _figure(report, where, slide, figure, said, settings["figures"], alt, required)
             continue
         chapter = _match(settings, "qr", slide.title)
         if chapter is not None:
@@ -115,20 +119,32 @@ def _deck(report, deck, settings, found, found_addresses):
             _picture(report, where, slide, soft=False)
             _alt(report, where, slide, alt)
     if "figures" in settings:
-        missing = [number for number in found if number not in shown]
+        missing = [number for number in said.found if number not in shown]
         report.check(
             not missing,
-            f"{name}: every figure in the manuscript has a slide ({len(found)})",
+            f"{name}: every figure in the manuscript has a slide ({len(said.found)})",
             "none for " + ", ".join(missing),
         )
     if "qr" in settings:
-        numbers = range(1, len(found_addresses) + 1)
-        missing = [str(number) for number in numbers if number not in chapters]
+        missing = _without_a_slide(found_addresses, chapters)
         report.check(
             not missing,
             f"{name}: every address in the manuscript has a QR slide ({len(found_addresses)})",
-            "none for chapter " + ", ".join(missing),
+            "none for " + ", ".join(missing),
         )
+
+
+def _without_a_slide(found_addresses, chapters):
+    """"chapter N (address)" for each address with no QR slide: one that an earlier chapter's
+    slide carries already is not counted again."""
+    carried = set()
+    missing = []
+    for number, address in enumerate(found_addresses, 1):
+        if number in chapters:
+            carried.add(address)
+        elif address not in carried:
+            missing.append(f"chapter {number} ({address})")
+    return missing
 
 
 def _is_picture_slide(settings, title):
@@ -149,16 +165,12 @@ def _match(settings, section, title):
     return matched.group(1) if matched else None
 
 
-def _figure(report, where, slide, number, found, setting, alt, required):
-    if number not in found:
+def _figure(report, where, slide, number, said, setting, alt, required):
+    if number not in said.found:
         report.check(False, f"{where}: in the manuscript", f"there is no Figure {number}")
     else:
-        caption, credit = found[number]
-        report.check(
-            contains_whole(slide.text, caption),
-            f"{where}: caption as in the manuscript",
-            f"the slide lacks “{caption}”",
-        )
+        caption, credit = said.found[number]
+        _caption(report, where, slide, caption, said.raised.get(number))
         report.check(
             contains_whole(slide.text, credit),
             f"{where}: credit line as in the manuscript",
@@ -167,6 +179,29 @@ def _figure(report, where, slide, number, found, setting, alt, required):
         )
     _picture(report, where, slide, soft=not required)
     _alt(report, where, slide, alt)
+
+
+def _caption(report, where, slide, caption, raised):
+    """The caption's check. `raised` is (digits, caption with them) where the manuscript's
+    caption ends in raised digits that are no note reference: the slide may show them or not."""
+    digits, with_them = raised or ("", "")
+    forms = [caption]
+    if digits:
+        start = with_them[: -len(digits)]
+        forms = [with_them, start + digits.translate(SUPERSCRIPTS), caption]
+    shown = next((form for form in forms if contains_whole(slide.text, form)), None)
+    either = f" (with or without the raised “{digits}”)" if digits else ""
+    report.check(
+        shown is not None,
+        f"{where}: caption as in the manuscript",
+        f"the slide lacks “{caption}”{either}",
+    )
+    if digits and shown is not None:
+        report.add(
+            "NOTE",
+            f"{where}: the manuscript's caption ends in a raised “{digits}” that is no note"
+            f" reference; the slide has “{shown}”",
+        )
 
 
 def _qr(report, where, slide, chapter, found_addresses, setting, alt, required):
@@ -188,7 +223,7 @@ def _qr(report, where, slide, chapter, found_addresses, setting, alt, required):
             report.add(
                 "NOTE", f"{where}: another address on the slide or in its notes: {', '.join(others)}"
             )
-    left =[text for text in setting["placeholders"] if contains(slide.notes, text)]
+    left = [text for text in setting["placeholders"] if contains(slide.notes, text)]
     if setting["placeholders"]:
         report.check(
             not left,

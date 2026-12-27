@@ -3,10 +3,11 @@
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from typing import NamedTuple
 
 from slidetools.text import normal
 
-W ="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 DOCUMENT = "word/document.xml"
 STYLES = "word/styles.xml"
 NOTE_REFERENCES = {f"{W}{kind}Reference" for kind in ("footnote", "endnote")}
@@ -187,8 +188,9 @@ def _split_at_breaks(paragraph):
 
 
 def _caption_text(match, paragraph):
-    """The caption that `match` found in the stripped `paragraph`, without a note number at
-    its end; and the digits so dropped that are raised but no note reference."""
+    """(caption, raised, with them): the caption that `match` found in the stripped
+    `paragraph`, without a note number at its end; the digits so dropped that are raised but no
+    note reference; and the caption with those, for they may belong to it ("m²")."""
     text = match.group(1).rstrip()
     start = len(paragraph) - len(paragraph.lstrip()) + match.start(1)
     marked = getattr(paragraph, "marked", ())
@@ -197,12 +199,12 @@ def _caption_text(match, paragraph):
     while end and text[end - 1].isdecimal() and start + end - 1 in marked:
         end -= 1
     raised = "".join(text[at] for at in range(end, len(text)) if start + at not in referred)
-    return text[:end].strip(), raised
+    return text[:end].strip(), raised, (text[:end] + raised).strip()
 
 
 def _figure_after(lines, index, patterns):
-    """(caption, credit, raised digits dropped from the caption) from the two lines after
-    `lines[index]`, or None. A line holding a callout is not a caption or a credit."""
+    """(caption, credit, raised, caption with them; see _caption_text) from the two lines
+    after `lines[index]`, or None. A line holding a callout is not a caption or a credit."""
     callout, caption, credit = patterns
     if index + 2 >= len(lines):
         return None
@@ -210,10 +212,10 @@ def _figure_after(lines, index, patterns):
     credited = credit.search(lines[index + 2].strip())
     if not captioned or not credited:
         return None
-    if callout.search(lines[index + 1]) or callout.search(lines[index + 2]):
+    if callout.search(lines[index + 1].strip()) or callout.search(lines[index + 2].strip()):
         return None
-    text, raised = _caption_text(captioned, lines[index + 1])
-    return text, credited.group(1).strip(), raised
+    text, raised, with_them = _caption_text(captioned, lines[index + 1])
+    return text, credited.group(1).strip(), raised, with_them
 
 
 def _callouts(paragraphs, patterns):
@@ -235,7 +237,7 @@ def _callouts(paragraphs, patterns):
             parts = [(paragraph, figure)]
         else:
             parts = [
-                (line, _figure_after(lines, at, compiled) if callout.search(line) else None)
+                (line, _figure_after(lines, at, compiled) if callout.search(line.strip()) else None)
                 for at, line in enumerate(split[index], first_line)
             ]
         for text, found in parts:
@@ -245,12 +247,19 @@ def _callouts(paragraphs, patterns):
         first_line += len(split[index])
 
 
+class Survey(NamedTuple):
+    """What a manuscript says of its figures."""
+
+    found: dict  # number -> (caption, credit)
+    noted: list  # the number of each callout that begins no figure and is only to be noted
+    nowhere: list  # the numbers called out by themselves whose figure is found nowhere
+    clashing: list  # the numbers whose figures differ in caption or credit
+    raised: dict  # number -> (digits, the caption with them), see _caption_text
+
+
 def survey(paragraphs, patterns):
-    """What the manuscript says of its figures: (found, unfound, clashing, raised). `found`
-    is number -> (caption, credit); `unfound` the number of each callout that begins no
-    figure, except one quoted in running text whose figure is found; `clashing` the numbers
-    whose figures differ in caption or credit; `raised` number -> the raised digits, no note
-    reference, dropped from the caption in `found`."""
+    """The Survey of the manuscript's paragraphs. A callout quoted in running text whose
+    figure is found is not noted."""
     callouts = list(_callouts(paragraphs, patterns))
     found = {}
     raised = {}
@@ -258,20 +267,29 @@ def survey(paragraphs, patterns):
     for number, _, figure in callouts:
         if figure:
             found[number] = figure[:2]
-            raised[number] = figure[2]
+            raised[number] = figure[2:]
             versions.setdefault(number, set()).add(tuple(map(normal, figure[:2])))
-    unfound = [
+    nowhere = dict.fromkeys(
+        number for number, alone, _ in callouts if alone and number not in found
+    )
+    noted = [
         number for number, alone, figure in callouts
-        if not figure and (alone or number not in found)
+        if not figure and (alone if number in found else not alone)
     ]
-    clashing = [number for number, seen in versions.items() if len(seen) > 1]
-    return found, unfound, clashing, {n: digits for n, digits in raised.items() if digits}
+    return Survey(
+        found,
+        noted,
+        list(nowhere),
+        [number for number, seen in versions.items() if len(seen) > 1],
+        {number: said for number, said in raised.items() if said[0]},
+    )
 
 
 def figures(paragraphs, patterns):
     """number -> (caption, credit) for each callout with a caption and a credit after it.
-    Each pattern's first group is what is kept, less a note number at a caption's end."""
-    return survey(paragraphs, patterns)[0]
+    Each pattern's first group is what is kept, less a note number at a caption's end. The
+    check itself uses `survey`; this is the part of it that the tests of reading look at."""
+    return survey(paragraphs, patterns).found
 
 
 def addresses(paragraphs, pattern):

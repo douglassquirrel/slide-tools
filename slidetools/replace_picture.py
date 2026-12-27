@@ -383,10 +383,13 @@ def _write(args, entries, changed, dropped, added):
         made = os.stat(temporary)
         try:
             _publish(temporary, out)
-        finally:
-            # Also after a stop or an error just as the name was given: is it our file there?
+        except BaseException:
+            # A stop or an error just as the name was given: is it our file there? Only asked
+            # here, for a disk such as exFAT may change a file's number when it is renamed.
             if _is_the_file(out, made):
                 args.output_written = out
+            raise
+        args.output_written = out
     finally:
         try:
             os.unlink(temporary)
