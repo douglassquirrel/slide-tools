@@ -13,12 +13,13 @@ branch = true
 [tool.ruff]
 target-version = "py39"
 line-length = 100
+output-prefer-rule-codes = true
 
 [tool.ruff.lint]
 # E225 checks for missing spaces around operators and still needs preview.
 preview = true
 explicit-preview-rules = true
-# Ruff 0.17.5 also changes its default rules in preview. Keep S102 and exclude
+# Ruff 0.17.6 also changes its default rules in preview. Keep S102 and exclude
 # only the extra defaults. Compare --show-settings again when upgrading Ruff.
 extend-select = ["E225", "S102"]
 ignore = [
