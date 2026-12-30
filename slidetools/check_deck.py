@@ -9,7 +9,7 @@ from slidetools.cli import Refusal
 from slidetools.deck import DeckError, read_deck
 from slidetools.deckcheck import check
 from slidetools.manuscript import ManuscriptError, read_manuscript
-from slidetools.settings import SettingsError, load_settings
+from slidetools.settings import SettingsError, load_settings_files
 
 
 def main(argv=None):
@@ -21,12 +21,13 @@ def _run(args):
     if len(args.decks) > 2:
         _parser().error(f"give one or two decks, not {len(args.decks)}")
     try:
-        settings = load_settings(args.settings)
+        settings, notes = load_settings_files(args.settings)
         paragraphs = read_manuscript(args.manuscript)
         decks = [read_deck(path) for path in args.decks]
     except (SettingsError, ManuscriptError, DeckError) as error:
         raise Refusal(str(error)) from None
     report = check(decks, paragraphs, settings, manuscript_name=args.manuscript)
+    report.checks[:0] = [("NOTE", note) for note in notes]
     checks = [(s, m) for s, m in report.checks if not (args.quiet and s == "OK")]
     if args.json:
         print(json.dumps(
@@ -59,7 +60,9 @@ def _parser():
     parser.add_argument("decks", nargs="+", metavar="DECK.pptx", help="one or two decks")
     parser.add_argument("--manuscript", required=True, metavar="MANUSCRIPT.docx")
     parser.add_argument(
-        "--settings", required=True, metavar="FILE", help="the book's JSON settings file"
+        "--settings", required=True, action="append", metavar="FILE",
+        help="the book's JSON settings file (repeat to combine files, later keys win)."
+        " May include a check-manuscript file when repeated",
     )
     parser.add_argument(
         "-q", "--quiet", action="store_true", help="print only FAIL and NOTE lines and the result"

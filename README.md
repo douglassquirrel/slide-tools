@@ -77,13 +77,13 @@ Dry run: nothing written; would write new-deck.pptx
 ### check-deck
 
 ```
-check-deck DECK.pptx [DECK2.pptx] --manuscript MANUSCRIPT.docx --settings FILE [-q] [--json]
+check-deck DECK.pptx [DECK2.pptx] --manuscript MANUSCRIPT.docx --settings FILE [--settings FILE ...] [-q] [--json]
 ```
 
 - `DECK.pptx [DECK2.pptx]`: one deck, or two (a greyscale and a colour deck, say) that are also
   checked against each other.
 - `--manuscript MANUSCRIPT.docx`: the Word manuscript.
-- `--settings FILE`: the book's settings (JSON, below).
+- `--settings FILE`: the book's settings (JSON, below). Repeat to combine files.
 - `-q`, `--quiet`: print only the FAIL and NOTE lines and the result.
 - `--json` prints one JSON object instead. It contains `checks` (each with `status` and
   `message`), `fails`, `result` and `deck_counts`. With `-q`, the OK checks are left out of `checks`.
@@ -115,7 +115,7 @@ Text is compared with each run of spaces and line breaks taken as one space, and
 letters taken as the same however they are encoded. Slide titles are matched against
 `slide_title` in the same way.
 
-**The settings file.** Each check is made only when its key is in the file. An example, for a book
+**The settings file.** Each check is made only when its key is in the settings. An example, for a book
 whose manuscript gives each figure as three paragraphs, `[Figure 3.2]`, `[The caption]`,
 `[Credit: …]`:
 
@@ -149,8 +149,36 @@ whose manuscript gives each figure as three paragraphs, `[Figure 3.2]`, `[The ca
 | `alt_text` | Alt text is what follows `marker` (default `ALT TEXT:`) on its line in the notes, at least `min_length` characters (default 1; 0 takes the marker alone). |
 | `colour_words` | Set aside these words before comparing two decks. See Two decks below. |
 
-Patterns are Python regular expressions; in JSON a backslash is written twice. Any key not in the
-table is refused, so a misspelt key is caught.
+Patterns are Python regular expressions; in JSON a backslash is written twice. A single file
+and every deck settings file must use only the keys shown above.
+
+**Sharing settings with check-manuscript.** To keep one copy of the manuscript patterns, run
+
+```bash
+check-deck grey-deck.pptx colour-deck.pptx --manuscript book.docx \
+  --settings check-manuscript-book.json --settings check-deck-settings.json
+```
+
+With two or more files, you can include both publisher and book settings. A key unique to
+`check-manuscript`, such as `page_size`, `notes`, `figures.expect` or
+`figures.caption_no_full_stop`, identifies a manuscript file in any position. From it
+`check-deck` reads `title`, `figures.callout`, `figures.caption` and `figures.credit`.
+One NOTE per file lists all the keys skipped, also in quiet mode and JSON.
+Keep deck-only keys such as `qr` and `figures.slide_title` in a separate file.
+Mixing the two kinds of key in one file or giving an unknown key stops the run
+with exit 2. For example, `expect` can go inside `figures` or `counts`, never at the top level.
+
+Later files win key by key, including inside `figures`, `qr` and `alt_text`. Lists are
+replaced in full. Each value read must be valid, even if a later file replaces it.
+The combined settings must have all the required patterns. If the first file gives the three
+manuscript patterns, adding `figures.slide_title` in the second completes the figure settings.
+
+The two commands combine files differently. In `check-manuscript`, a later top-level key
+replaces the whole earlier section, and `null` switches a check off. In `check-deck`, a
+later `figures` keeps earlier patterns it leaves out. `check-deck` refuses `null` for keys
+it reads, including `title`, `figures` and the three shared patterns. It skips manuscript-only
+keys regardless of their value, including `"notes": null`.
+To leave out a check, omit its key from all the files you give `check-deck`.
 
 **Figure slides.** A slide whose title matches `slide_title` is figure N (the pattern's group).
 In the manuscript, a paragraph matching `callout` followed by one matching `caption` and one
@@ -177,7 +205,9 @@ The slide's text and its notes must both contain the whole address: before it th
 space, an opening bracket or quote or a dash; after it nothing but closing punctuation up to
 white space, a dash or the end (an address followed by "…" or "..." has been cut short, and does
 not count). Any other `http` address on the slide or in its notes is named in a NOTE. Its notes
-must have alt text, and none of `placeholders` (optional) may be left in its notes. Every address
+must have alt text, and none of `qr.placeholders` (optional) may be left in its notes.
+With repeated `--settings`, a top-level `placeholders` in a file without deck-only keys
+belongs to `check-manuscript` and is skipped, so those terms get no QR check. Every address
 in the manuscript must have its QR slide; one that an earlier chapter's slide already carries is
 not asked for again.
 No picture is a NOTE unless `picture_slides` names the slide, in which case it is a FAIL.
@@ -255,7 +285,7 @@ deck the last run wrote. Then check the result with `check-deck`.
 |---|---|---|
 | 0 | Every check passed (NOTEs allowed). | |
 | 1 | At least one FAIL. | Read the FAIL lines: each says what was checked and what was wrong. |
-| 2 | Bad arguments (usage is printed); a file that is missing, a folder, not a deck (not a zip, or no `ppt/presentation.xml`) or not a Word document; a settings file that is not UTF-8 JSON, is not an object, has an unknown key, lacks a pattern, has a pattern that is not valid or has no group in parentheses, or a value of the wrong kind. | The one line on stderr names the file and the problem. |
+| 2 | Bad arguments (usage is printed), a missing file, a folder, a bad deck (not a zip, or no `ppt/presentation.xml`) or a bad Word document. A settings file must be a UTF-8 JSON object. Unknown keys, mixed deck-only and manuscript-only keys, values of the wrong kind, invalid patterns, patterns without a group in parentheses and missing required patterns are refused. | Read the line on stderr. It names the file and problem or the pattern missing from the combined settings. |
 | 3 | An unexpected error (a bug). | Nothing was written. Report it with the command you ran. |
 | 130 | Stopped with Ctrl-C. | |
 
