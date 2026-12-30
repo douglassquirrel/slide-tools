@@ -352,6 +352,7 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Notes for users
 
+- 30 December 2026 — `check-deck` now combines repeated `--settings` files, with later keys winning.
 - 30 December 2026 — `check-deck` now gives each deck's counts and the slides matched by
   no rule in a NOTE and in the JSON `deck_counts` array. Look at those slides even on decks
   that passed before. A mistyped title can keep a slide out of the checks.
