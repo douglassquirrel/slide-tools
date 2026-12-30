@@ -2,6 +2,7 @@
 
 import os
 import re
+from dataclasses import dataclass, field
 
 from slidetools.manuscript import Survey, addresses, survey
 from slidetools.text import (
@@ -18,11 +19,49 @@ STATUS = {"OK": "OK  ", "FAIL": "FAIL", "NOTE": "NOTE"}
 SUPERSCRIPTS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 
 
+def _count(n, noun, suffix="s"):
+    return f"{n} {noun}" + ("" if n == 1 else suffix)
+
+
+@dataclass
+class DeckCounts:
+    """Slides matched by each rule, distinct figure numbers on slides (even those
+    absent from the manuscript) and distinct addresses checked against QR slides."""
+
+    deck: str
+    figure_slides: int = 0
+    figures: int = 0
+    qr_slides: int = 0
+    addresses: int = 0
+    other_picture_slides: int = 0
+    unmatched_slides: list[int] = field(default_factory=list)
+
+    def note(self, settings):
+        parts = []
+        if "figures" in settings:
+            parts.append(
+                f"{_count(self.figure_slides, 'figure slide')} ({_count(self.figures, 'figure')})"
+            )
+        if "qr" in settings:
+            parts.append(
+                f"{_count(self.qr_slides, 'QR slide')} ({_count(self.addresses, 'address', 'es')})"
+            )
+        if "picture_slides" in settings:
+            parts.append(_count(self.other_picture_slides, "other listed picture slide"))
+        unmatched = "none"
+        if self.unmatched_slides:
+            label = "slide" if len(self.unmatched_slides) == 1 else "slides"
+            unmatched = label + " " + ", ".join(map(str, self.unmatched_slides))
+        parts.append(f"matched by no rule: {unmatched}")
+        return f"{self.deck}: " + ", ".join(parts)
+
+
 class Report:
     """The lines of a check, each OK, FAIL or NOTE and what was checked."""
 
     def __init__(self):
         self.checks = []  # (status, message)
+        self.deck_counts = []
 
     def add(self, status, message):
         self.checks.append((status, message))
@@ -100,24 +139,35 @@ def _deck(report, deck, settings, said, found_addresses):
         first = deck.slides[0].text if deck.slides else ""
         report.check(wanted in normal(first), f'{name}: slide 1 contains "{title}"')
     alt = settings["alt_text"]
+    counts = DeckCounts(str(name))
     shown = set()
     chapters = set()
+    checked_addresses = set()
     for slide in deck.slides:
         where = f"{name} slide {slide.number}, {slide.title}"
         required = _is_picture_slide(settings, slide.title)
         figure = _match(settings, "figures", slide.title)
         if figure is not None:
+            counts.figure_slides += 1
             shown.add(figure)
             _figure(report, where, slide, figure, said, settings["figures"], alt, required)
             continue
         chapter = _match(settings, "qr", slide.title)
         if chapter is not None:
+            counts.qr_slides += 1
             chapters.add(int(chapter))
-            _qr(report, where, slide, chapter, found_addresses, settings["qr"], alt, required)
+            address = _qr(
+                report, where, slide, chapter, found_addresses, settings["qr"], alt, required
+            )
+            if address:
+                checked_addresses.add(normal(address))
             continue
         if required:
+            counts.other_picture_slides += 1
             _picture(report, where, slide, soft=False)
             _alt(report, where, slide, alt)
+        else:
+            counts.unmatched_slides.append(slide.number)
     if "figures" in settings:
         missing = [number for number in said.found if number not in shown]
         report.check(
@@ -132,6 +182,10 @@ def _deck(report, deck, settings, said, found_addresses):
             f"{name}: every address in the manuscript has a QR slide ({len(found_addresses)})",
             "none for " + ", ".join(missing),
         )
+    counts.figures = len(shown)
+    counts.addresses = len(checked_addresses)
+    report.deck_counts.append(counts)
+    report.add("NOTE", counts.note(settings))
 
 
 def _without_a_slide(found_addresses, chapters):
@@ -205,8 +259,10 @@ def _caption(report, where, slide, caption, raised):
 
 
 def _qr(report, where, slide, chapter, found_addresses, setting, alt, required):
+    """Check a QR slide and return the address tested, if its chapter has one."""
     _alt(report, where, slide, alt)
     index = int(chapter) - 1
+    address = None
     message = f"{where}: slide and notes carry chapter {chapter}'s address"
     if not 0 <= index < len(found_addresses):
         report.check(False, message, f"the manuscript has only {len(found_addresses)} addresses")
@@ -231,6 +287,7 @@ def _qr(report, where, slide, chapter, found_addresses, setting, alt, required):
             "found " + ", ".join(f"“{text}”" for text in left),
         )
     _picture(report, where, slide, soft=not required)
+    return address
 
 
 def _picture(report, where, slide, soft):

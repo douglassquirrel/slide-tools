@@ -64,6 +64,10 @@ def test_the_good_book_passes_with_every_check_listed(tmp_path):
             ]
         out.append(f"OK   {d}: every figure in the manuscript has a slide (2)")
         out.append(f"OK   {d}: every address in the manuscript has a QR slide (2)")
+        out.append(
+            f"NOTE {d}: 2 figure slides (2 figures), 2 QR slides (2 addresses),"
+            " 1 other listed picture slide, matched by no rule: slide 1"
+        )
         return out
 
     assert report.lines == (
@@ -184,6 +188,19 @@ def test_a_figure_slide_with_no_figure_in_the_manuscript_fails(tmp_path):
     ]
 
 
+def test_a_figure_absent_from_the_manuscript_counts_once_across_two_slides(tmp_path):
+    extra = dict(slides()[1], texts=["Figure 9.9"])
+    report, paths = _run(tmp_path, decks=("grey",), grey=slides() + [extra, extra])
+    assert _fails(report) == [
+        f"FAIL {paths['grey']} slide {n}, Figure 9.9: in the manuscript: there is no Figure 9.9"
+        for n in (7, 8)
+    ]
+    assert report.lines[-1] == (
+        f"NOTE {paths['grey']}: 4 figure slides (3 figures), 2 QR slides (2 addresses),"
+        " 1 other listed picture slide, matched by no rule: slide 1"
+    )
+
+
 def test_a_missing_title_fails_on_the_property_and_the_first_slide(tmp_path):
     report, paths = _run(
         tmp_path, decks=("grey",), grey=spoiled(slides(), 0, texts=["Herding Dogs"]), title="Art"
@@ -213,7 +230,30 @@ def test_checks_left_out_of_the_settings_are_not_made(tmp_path):
     assert report.lines == [
         f"NOTE manuscript {paths['manuscript']}: 0 figures, 0 addresses",
         f"NOTE {paths['grey']}: 6 slides, 0.0 MB",
+        f"NOTE {paths['grey']}: matched by no rule: slides 1, 2, 3, 4, 5, 6",
     ]
+
+
+def test_a_mistyped_extra_slide_is_named_even_on_a_pass(tmp_path):
+    grey = slides() + [{"texts": ["Figrue 2.1"], "pictures": 1}, {}]
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey)
+    assert report.result() == "RESULT: PASS"
+    assert report.lines[-1] == (
+        f"NOTE {paths['grey']}: 2 figure slides (2 figures), 2 QR slides (2 addresses),"
+        " 1 other listed picture slide, matched by no rule: slides 1, 7, 8"
+    )
+
+
+def test_repeated_addresses_and_chapters_beyond_the_book_count_only_slides(tmp_path):
+    manuscript = samples.MANUSCRIPT + ["See https://cats.example/1 or scan the QR code."]
+    grey = [slides()[2], slides()[4]] + [
+        {"texts": [f"QR code {chapter}.1"]} for chapter in (3, 4, 0)
+    ]
+    report, paths = _run(tmp_path, decks=("grey",), grey=grey, manuscript=manuscript)
+    assert report.lines[-1] == (
+        f"NOTE {paths['grey']}: 1 figure slide (1 figure), 4 QR slides (1 address),"
+        " 0 other listed picture slides, matched by no rule: none"
+    )
 
 
 def test_a_caption_with_a_line_break_still_requires_its_slide(tmp_path):

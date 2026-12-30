@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from dataclasses import asdict
 
 from slidetools import cli
 from slidetools.cli import Refusal
@@ -33,6 +34,7 @@ def _run(args):
                 "checks": [{"status": s, "message": m} for s, m in checks],
                 "fails": report.fails,
                 "result": report.result(),
+                "deck_counts": [asdict(counts) for counts in report.deck_counts],
             },
             ensure_ascii=False,
             indent=1,

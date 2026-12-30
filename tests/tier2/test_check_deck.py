@@ -37,7 +37,7 @@ def test_a_good_pair_passes_with_exit_0(tmp_path, capsys):
     code, out, err = _run(capsys, _args(_book(tmp_path)))
     assert (code, err) == (0, "")
     assert out.splitlines()[-1] == "RESULT: PASS"
-    assert len(out.splitlines()) == 1 + 2 * 24 + 2 + 1
+    assert len(out.splitlines()) == 1 + 2 * 25 + 2 + 1
 
 
 def test_a_fail_exits_1_with_the_count(tmp_path, capsys):
@@ -57,6 +57,8 @@ def test_quiet_prints_only_fail_and_note_lines_and_the_result(tmp_path, capsys):
         (f"NOTE {paths['grey']} slide 2, Figure 1.1: the manuscript's caption ends in a raised “3”"
          " that is no note reference; the slide has “A cat ignoring a sheepdog”"),
         f"NOTE {paths['grey']} slide 2, Figure 1.1: picture placed: there is none",
+        (f"NOTE {paths['grey']}: 2 figure slides (2 figures), 2 QR slides (2 addresses),"
+         " 1 other listed picture slide, matched by no rule: slide 1"),
         "RESULT: PASS",
     ]
 
@@ -77,7 +79,48 @@ def test_json_prints_one_object_with_every_check(tmp_path, capsys):
 
 def test_json_with_quiet_leaves_out_the_ok_checks(tmp_path, capsys):
     _, out, _ = _run(capsys, _args(_book(tmp_path), "--json", "-q", decks=("grey",)))
-    assert [c["status"] for c in json.loads(out)["checks"]] == ["NOTE", "NOTE", "NOTE"]
+    assert [c["status"] for c in json.loads(out)["checks"]] == ["NOTE", "NOTE", "NOTE", "NOTE"]
+
+
+def test_json_counts_each_deck_separately_even_when_checks_fail(tmp_path, capsys):
+    settings = dict(SETTINGS, picture_slides=["Figure", "QR", "Table", "Table 2.1"])
+    grey = spoiled(slides(), 4, texts=["QR  code 1.1"], notes="ALT TEXT: No address here today.")
+    grey = [grey[i] for i in (0, 1, 1, 1, 4, 3, 3)]
+    paths = _book(tmp_path, grey=grey, settings=settings)
+    code, out, err = _run(capsys, _args(paths, "--json", "-q"))
+    data = json.loads(out)
+    assert (code, err) == (1, "")
+    assert data["deck_counts"] == [
+        {
+            "deck": str(paths["grey"]), "figure_slides": 3, "figures": 1, "qr_slides": 1,
+            "addresses": 1, "other_picture_slides": 2, "unmatched_slides": [1],
+        },
+        {
+            "deck": str(paths["colour"]), "figure_slides": 2, "figures": 2, "qr_slides": 2,
+            "addresses": 2, "other_picture_slides": 1, "unmatched_slides": [1],
+        },
+    ]
+    assert {
+        "status": "NOTE",
+        "message": (f"{paths['grey']}: 3 figure slides (1 figure), 1 QR slide (1 address),"
+                    " 2 other listed picture slides, matched by no rule: slide 1"),
+    } in data["checks"]
+
+
+def test_omitted_rules_keep_json_fields_but_only_enabled_rules_show_counts(tmp_path, capsys):
+    paths = _book(tmp_path, settings={"picture_slides": ["Map"]})
+    code, out, _ = _run(capsys, _args(paths, "--json", "-q", decks=("grey",)))
+    data = json.loads(out)
+    assert code == 0
+    assert data["deck_counts"] == [{
+        "deck": str(paths["grey"]), "figure_slides": 0, "figures": 0, "qr_slides": 0,
+        "addresses": 0, "other_picture_slides": 0, "unmatched_slides": [1, 2, 3, 4, 5, 6],
+    }]
+    assert data["checks"][-1] == {
+        "status": "NOTE",
+        "message": (f"{paths['grey']}: 0 other listed picture slides,"
+                    " matched by no rule: slides 1, 2, 3, 4, 5, 6"),
+    }
 
 
 def test_alt_text_min_length_0_takes_the_marker_alone(tmp_path, capsys):

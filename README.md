@@ -43,8 +43,10 @@ NOTE manuscript book.docx: 2 figures, 2 addresses
 NOTE grey-deck.pptx: 6 slides, 0.0 MB
 NOTE grey-deck.pptx slide 2, Figure 1.1: the manuscript's caption ends in a raised “3” that is no note reference; the slide has “A cat ignoring a sheepdog”
 FAIL grey-deck.pptx slide 3, Figure 2.1: credit line as in the manuscript: the slide lacks “Diagram by the author.”
+NOTE grey-deck.pptx: 2 figure slides (2 figures), 2 QR slides (2 addresses), 1 other listed picture slide, matched by no rule: slide 1
 NOTE colour-deck.pptx: 6 slides, 0.0 MB
 NOTE colour-deck.pptx slide 2, Figure 1.1: the manuscript's caption ends in a raised “3” that is no note reference; the slide has “A cat ignoring a sheepdog”
+NOTE colour-deck.pptx: 2 figure slides (2 figures), 2 QR slides (2 addresses), 1 other listed picture slide, matched by no rule: slide 1
 FAIL both decks' text and notes are the same apart from the colour words: slide 3 differs
 RESULT: 2 FAIL(S)
 ```
@@ -79,12 +81,27 @@ check-deck DECK.pptx [DECK2.pptx] --manuscript MANUSCRIPT.docx --settings FILE [
 - `--manuscript MANUSCRIPT.docx`: the Word manuscript.
 - `--settings FILE`: the book's settings (JSON, below).
 - `-q`, `--quiet`: print only the FAIL and NOTE lines and the result.
-- `--json`: print one JSON object instead: `checks` (each with `status` and `message`), `fails`,
-  `result`. With `-q`, the OK checks are left out of `checks`.
+- `--json` prints one JSON object instead. It contains `checks` (each with `status` and
+  `message`), `fails`, `result` and `deck_counts`. With `-q`, the OK checks are left out of `checks`.
 
 It prints one line per check, `OK`, `FAIL` or `NOTE`, then `RESULT: PASS` or `RESULT: N FAIL(S)`.
 A NOTE is something to look at that does not fail the check: a deck's size, or a figure slide with
 no picture yet when `picture_slides` does not name it.
+
+**What the last NOTE for each deck counts.** Look at “matched by no rule” even on a PASS.
+These slides matched none of the figure, QR or listed picture rules. Slide 1 above is the cover.
+A mistyped title such as “Figrue 2.1” can also land here. The title check and the comparison
+between decks are separate.
+
+Each slide counts once, in the first category it matches, even if a check fails. The figure
+count includes each distinct figure number on the slides, even one missing from the manuscript.
+The address count includes each distinct address checked against QR slides and their notes.
+A chapter with no address adds a QR slide alone.
+
+In JSON, `deck_counts` has one entry per deck in command-line order, with `deck` (the path),
+`figure_slides`, `figures`, `qr_slides`, `addresses`, `other_picture_slides` and `unmatched_slides`
+(a list of slide numbers starting at 1). If the settings leave out a rule, the NOTE omits
+its counts. Its fields in `deck_counts` stay at zero because the check did not run.
 
 **What it reads.** A slide's *text* is the text of every text box on it, in order, a paragraph to
 a line. Its *title* is the first line of that text that is not blank. Its *notes* are the text in
@@ -281,6 +298,9 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Notes for users
 
+- 30 December 2026 — `check-deck` now gives each deck's counts and the slides matched by
+  no rule in a NOTE and in the JSON `deck_counts` array. Look at those slides even on decks
+  that passed before. A mistyped title can keep a slide out of the checks.
 - 27 December 2026: run `check-deck` again on anything that passed before. A figure number used for
   two different figures now fails, and so does a figure called out by itself whose caption and
   credit are not found; a figure typed as one paragraph with line breaks is found again; an address
