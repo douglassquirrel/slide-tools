@@ -13,3 +13,20 @@ branch = true
 [tool.ruff]
 target-version = "py39"
 line-length = 100
+
+[tool.ruff.lint]
+# E225 checks for missing spaces around operators and still needs preview.
+preview = true
+explicit-preview-rules = true
+# Ruff 0.17.5 also changes its default rules in preview. Keep S102 and exclude
+# only the extra defaults. Compare --show-settings again when upgrading Ruff.
+extend-select = ["E225", "S102"]
+ignore = [
+    "AIR001", "AIR002", "ASYNC212", "ASYNC240", "ASYNC250", "B024", "B027",
+    "C420", "COM818", "D301", "DJ008", "DJ012", "DJ013", "FAST001", "FAST002",
+    "FAST003", "FURB110", "FURB171", "NPY001", "NPY002", "NPY003", "NPY201",
+    "PD003", "PD004", "PD012", "PD015", "PLC0207", "PLE0241", "PLW0108",
+    "PT008", "PT012", "PT024", "PT028", "RUF036", "RUF037", "RUF043", "RUF060",
+    "RUF061", "RUF064", "RUF071", "RUF102", "RUF103", "RUF104", "SIM110",
+    "TID255", "UP042",
+]
