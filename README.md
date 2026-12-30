@@ -34,6 +34,8 @@ beside it.
 
 `check-deck` reads only, so trying it is safe. Given two decks, a manuscript and a settings file:
 
+<!-- example: folder=book -->
+
 ```bash
 check-deck grey-deck.pptx colour-deck.pptx --manuscript book.docx --settings settings.json -q
 ```
@@ -52,6 +54,8 @@ RESULT: 2 FAIL(S)
 ```
 
 `replace-picture` never touches the deck it is given, and `--dry-run` writes nothing:
+
+<!-- example: folder=book -->
 
 ```bash
 replace-picture grey-deck.pptx --title "Figure 2.1" --image loop.svg --out new-deck.pptx --dry-run
@@ -212,6 +216,24 @@ For a picture in a group, the fit uses the frame as it appears on the slide, inc
 resizing by enclosing groups. If the group transforms shear the picture, the tool refuses
 with exit 1, naming the group: ungroup it, then run the command again.
 
+Run the SVG command from Quick start without `--dry-run` to write `new-deck.pptx`.
+
+<!-- example: folder=book -->
+
+```
+$ replace-picture grey-deck.pptx --title "Figure 2.1" --image loop.svg --out new-deck.pptx
+Deck grey-deck.pptx: slide 3 (“Figure 2.1”), picture 1 of 1 (ppt/media/image2.png)
+Old frame: 10.16 × 7.62 cm at 2.54, 2.54 cm
+New image: loop.svg (SVG, 800 × 600), PNG fallback rendered by rsvg-convert (1200 × 900 px)
+Placed: 10.16 × 7.62 cm at 2.54, 2.54 cm, fitted inside the old frame
+Dropped ppt/media/image2.png: nothing else in the deck uses it
+Wrote new-deck.pptx
+```
+
+Use that deck for the next replacement.
+
+<!-- example: folder=book -->
+
 ```
 $ replace-picture new-deck.pptx --slide 2 --image cat-scan.jpg --out newer-deck.pptx
 Deck new-deck.pptx: slide 2 (“Figure 1.1”), picture 1 of 1 (ppt/media/image1.png)
@@ -273,6 +295,8 @@ stand-in, `tests/stubs/rsvg-convert`, that `tests/conftest.py` links onto each t
 and the XML edits; `tests/tier2/` runs the commands as a user does, mostly by calling their
 `main`, a few as programs. No test is slow. Coverage: 98% of lines (27 December 2026), 318 tests,
 about 4 seconds.
+
+`tests/tier2/test_readme.py` checks that the marked examples print exactly what this README shows.
 
 **Manual checks (Tier 3)**, read only, against a book's real decks:
 
