@@ -3,6 +3,7 @@ prints, what it refuses, and what it never does."""
 
 import errno
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -924,3 +925,104 @@ def test_a_stop_just_as_the_deck_is_named_says_where_it_is(book, capsys, monkeyp
     )
     assert (code, err) == (130, f"replace-picture: stopped; the new deck is at {book['out']}\n")
     assert read_deck(book["out"]).slides[1].pictures == 1
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_negative_picture_coordinates_in_text_and_json(book, tmp_path, capsys):
+    slide = {
+        "picture_xml": picture(2, "rId10", x=-914400, y=-45000),
+        "rels": [("rId10", "image", "../media/image1.png")],
+    }
+    parts = deck_parts([slide])
+    parts["ppt/media/image1.png"] = png()
+    deck = _deck(tmp_path, parts)
+    args = [deck, "--slide", 1, "--image", book["tiff"], "--out", book["out"], "--dry-run"]
+
+    code, out, err = _run(capsys, *args)
+    assert (code, err) == (0, "")
+    assert "Old frame: 10.16 × 7.62 cm at -2.54, -0.13 cm" in out.splitlines()
+    assert "Placed: 10.16 × 7.62 cm at -2.54, -0.13 cm, fitted inside the old frame" in out.splitlines()
+
+    code, out, err = _run(capsys, *args, "--json")
+    assert (code, err) == (0, "")
+    report = json.loads(out)
+    for frame in (report["old_frame"], report["placed"]):
+        assert (frame["x_cm"], frame["y_cm"]) == (-2.54, -0.13)
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_json_reports_the_selected_picture_and_the_written_deck(book, capsys):
+    before = {path: path.read_bytes() for path in book["deck"].parent.iterdir()}
+    code, out, err = _run(capsys, book["deck"], "--title", "Figure 1.1", "--image", book["jpeg"],
+                          "--out", book["out"], "--json")
+    assert (code, err) == (0, "")
+    report = json.loads(out)
+    assert report["deck"] == str(book["deck"])
+    assert (report["slide"], report["title"]) == (2, "Figure 1.1")
+    assert (report["picture"], report["picture_count"]) == (1, 1)
+    assert report["old_media"] == "ppt/media/image1.png"
+    assert report["old_frame"] == {"x_cm": 2.54, "y_cm": 2.54, "width_cm": 10.16, "height_cm": 7.62}
+    assert report["placed"] == {"x_cm": 5.72, "y_cm": 2.54, "width_cm": 3.81, "height_cm": 7.62}
+    assert report["image"] == str(book["jpeg"])
+    assert (report["kind"], report["width"], report["height"]) == ("JPEG", 300, 600)
+    assert (report["dpi"], report["fallback"]) == (200, None)
+    assert report["dropped"] == [report["old_media"]]
+    assert report["kept"] == []
+    assert report["dry_run"] is False
+    assert report["out"] == str(book["out"])
+    assert report["result"] == f"Wrote {book['out']}"
+    assert _parts(book["out"])["ppt/media/image5.jpeg"] == book["jpeg"].read_bytes()
+    assert all(path.read_bytes() == data for path, data in before.items())
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+@pytest.mark.parametrize("dry", [False, True])
+@pytest.mark.parametrize("supplied", [False, True])
+def test_json_svg_fallback_planned_or_actual(book, capsys, stubs, dry, supplied):
+    args = ["--fallback", book["fallback"]] if supplied else []
+    if dry:
+        args.append("--dry-run")
+    code, out, err = _run(capsys, book["deck"], "--slide", 4, "--picture", 2,
+                          "--image", book["svg"], "--out", book["out"], "--json", *args)
+    assert (code, err) == (0, "")
+    report = json.loads(out)
+    assert (report["picture"], report["picture_count"]) == (2, 2)
+    assert report["dry_run"] is dry
+    assert report["dpi"] is None
+    width, height = (40, 30) if supplied else (1200, 900) if dry else (12, 9)
+    assert report["fallback"] == {
+        "path": str(book["fallback"]) if supplied else None,
+        "renderer": None if supplied else "rsvg-convert",
+        "width": width, "height": height,
+    }
+    assert len(stubs.calls("rsvg-convert")) == (0 if dry or supplied else 1)
+    assert book["out"].exists() != dry
+    if dry:
+        assert report["result"] == f"Dry run: nothing written; would write {book['out']}"
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_json_refusal_still_goes_to_stderr(book, capsys):
+    original = book["deck"].read_bytes()
+    code, out, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"],
+                          "--out", book["deck"], "--json")
+    assert (code, out) == (1, "")
+    assert "already exists" in err
+    assert book["deck"].read_bytes() == original
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_json_includes_the_same_lines_for_a_shared_image(book, tmp_path, capsys):
+    parts = deck_parts(SLIDES)
+    rels = "ppt/slides/_rels/slide3.xml.rels"
+    parts[rels] = parts[rels].replace(b"image2.png", b"image1.png")
+    deck = _deck(tmp_path / "shared", parts)
+    args = [deck, "--slide", 2, "--image", book["jpeg"], "--out", book["out"], "--dry-run"]
+    code, text, err = _run(capsys, *args)
+    assert (code, err) == (0, "")
+    code, out, err = _run(capsys, *args, "--json")
+    assert (code, err) == (0, "")
+    report = json.loads(out)
+    assert report["kept"] == ["ppt/media/image1.png"]
+    assert report["dropped"] == []
+    assert [*report["lines"], report["result"]] == text.splitlines()
