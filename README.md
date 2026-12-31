@@ -222,7 +222,7 @@ counts.
 
 ```
 replace-picture DECK.pptx (--slide N | --title TEXT) --image FILE [--fallback PNG] [--picture K]
-                --out NEW.pptx [--dry-run]
+                --out NEW.pptx [--dry-run] [--json]
 ```
 
 - `--slide N` or `--title TEXT`: the slide, by its number (1 for the first) or by the start of
@@ -234,6 +234,14 @@ replace-picture DECK.pptx (--slide N | --title TEXT) --image FILE [--fallback PN
 - `--picture K`: which picture, when the slide has more than one (1 for the first).
 - `--out NEW.pptx`: the new deck. It must not exist.
 - `--dry-run`: say what it would do; write and render nothing.
+- `--json` prints one object on success. `lines` holds the description and `result` the final line.
+  Refusals still go to stderr. The object names the `deck`, `slide`, `title`, `picture`,
+  `picture_count` and `old_media`. Both `old_frame` and `placed` give `x_cm`, `y_cm`, `width_cm`
+  and `height_cm` as shown on the slide. The new `image` path comes with its `kind`, `width` and
+  `height` in pixels (CSS pixels for SVG), and `dpi` at the placed size (`null` for SVG).
+  Only SVG has a non-null `fallback`, with a PNG `path` or a `renderer` and pixel `width` and
+  `height`. When `dry_run` is true, renderer dimensions are planned, `dropped` lists what
+  would be dropped and `out` is only a proposed path. `kept` lists old media used elsewhere.
 
 The new image goes where the old picture was, as large as fits inside the old picture's frame
 without stretching, and centred in it; the frame's rotation is kept and any crop removed. An SVG
@@ -352,6 +360,9 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Notes for users
 
+- 31 December 2026 — `replace-picture` takes `--json`. A picture that hangs over the left or top
+  edge of its slide now has its place printed correctly: 2.54 cm to the left reads `-2.54`, where
+  it used to read `-3.46`.
 - 30 December 2026 — `check-deck` now combines repeated `--settings` files, with later keys winning.
 - 30 December 2026 — `check-deck` now gives each deck's counts and the slides matched by
   no rule in a NOTE and in the JSON `deck_counts` array. Look at those slides even on decks

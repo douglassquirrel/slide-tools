@@ -927,7 +927,6 @@ def test_a_stop_just_as_the_deck_is_named_says_where_it_is(book, capsys, monkeyp
     assert read_deck(book["out"]).slides[1].pictures == 1
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_negative_picture_coordinates_in_text_and_json(book, tmp_path, capsys):
     slide = {
         "picture_xml": picture(2, "rId10", x=-914400, y=-45000),
@@ -950,7 +949,6 @@ def test_negative_picture_coordinates_in_text_and_json(book, tmp_path, capsys):
         assert (frame["x_cm"], frame["y_cm"]) == (-2.54, -0.13)
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_reports_the_selected_picture_and_the_written_deck(book, capsys):
     before = {path: path.read_bytes() for path in book["deck"].parent.iterdir()}
     code, out, err = _run(capsys, book["deck"], "--title", "Figure 1.1", "--image", book["jpeg"],
@@ -975,7 +973,6 @@ def test_json_reports_the_selected_picture_and_the_written_deck(book, capsys):
     assert all(path.read_bytes() == data for path, data in before.items())
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 @pytest.mark.parametrize("dry", [False, True])
 @pytest.mark.parametrize("supplied", [False, True])
 def test_json_svg_fallback_planned_or_actual(book, capsys, stubs, dry, supplied):
@@ -1001,7 +998,6 @@ def test_json_svg_fallback_planned_or_actual(book, capsys, stubs, dry, supplied)
         assert report["result"] == f"Dry run: nothing written; would write {book['out']}"
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_refusal_still_goes_to_stderr(book, capsys):
     original = book["deck"].read_bytes()
     code, out, err = _run(capsys, book["deck"], "--slide", 2, "--image", book["jpeg"],
@@ -1011,7 +1007,6 @@ def test_json_refusal_still_goes_to_stderr(book, capsys):
     assert book["deck"].read_bytes() == original
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_json_includes_the_same_lines_for_a_shared_image(book, tmp_path, capsys):
     parts = deck_parts(SLIDES)
     rels = "ppt/slides/_rels/slide3.xml.rels"

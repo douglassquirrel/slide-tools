@@ -1,6 +1,7 @@
 """replace-picture: put a new image on a deck's slide in place of the old one, in a new deck."""
 
 import argparse
+import json
 import os
 import posixpath
 import re
@@ -153,28 +154,35 @@ def _run(args):
     if new_types != types:
         changed[types_name] = new_types.encode("utf-8")
 
-    lines.append(_describe(
-        args, kind, image, size, new_on_slide, fallback, renderer, dry=fallback is None,
-    ))
+    if not args.dry_run and fallback is None and kind == "svg":
+        fallback = _render(renderer, args.image, new_on_slide)
+    description, dpi, fallback_info = _describe(args, kind, size, new_on_slide, fallback)
+    lines.append(description)
     lines.append(f"Placed: {_at(new_on_slide)}, fitted inside the old frame")
     for target in dropped:
         lines.append(f"{'Would drop' if args.dry_run else 'Dropped'} {target}: nothing else in the deck uses it")
     for target in kept:
         lines.append(f"Kept {target}: another part of the deck uses it")
     if args.dry_run:
-        lines.append(f"Dry run: nothing written; would write {args.out}")
-        print("\n".join(lines))
-        return 0
+        result = f"Dry run: nothing written; would write {args.out}"
+    else:
+        added = [(blip_name, fallback if kind == "svg" else image)]
+        if svg_rid:
+            added.append((svg_name, image))
+        _write(args, entries, changed, set(dropped), added)
+        result = f"Wrote {args.out}"
 
-    if fallback is None and kind == "svg":
-        fallback = _render(renderer, args.image, new_on_slide)
-        lines[2] = _describe(args, kind, image, size, new_on_slide, fallback, renderer, dry=False)
-    added = [(blip_name, fallback if kind == "svg" else image)]
-    if svg_rid:
-        added.append((svg_name, image))
-    _write(args, entries, changed, set(dropped), added)
-    lines.append(f"Wrote {args.out}")
-    print("\n".join(lines))
+    if args.json:
+        print(json.dumps({
+            "deck": args.deck, "slide": slide.number, "title": slide.title,
+            "picture": number, "picture_count": len(spans), "old_media": old_media,
+            "old_frame": _frame(old_on_slide), "placed": _frame(new_on_slide),
+            "image": args.image, "kind": SHOWN[kind], "width": size[0], "height": size[1],
+            "dpi": dpi, "fallback": fallback_info, "dropped": dropped, "kept": kept,
+            "dry_run": args.dry_run, "out": args.out, "lines": lines, "result": result,
+        }, ensure_ascii=False, indent=1))
+    else:
+        print("\n".join([*lines, result]))
     return 0
 
 
@@ -267,8 +275,9 @@ def _extension(kind):
 
 
 def _cm(emu):
-    hundredths = (emu + 1800) // 3600
-    return f"{hundredths // 100}.{hundredths % 100:02d}"
+    hundredths = (abs(emu) + 1800) // 3600
+    sign = "-" if emu < 0 and hundredths else ""
+    return f"{sign}{hundredths // 100}.{hundredths % 100:02d}"
 
 
 def _at(box):
@@ -280,20 +289,30 @@ def _render_size(placed):
     return tuple(max(1, round(emu / EMU_PER_INCH * RENDER_DPI)) for emu in placed[2:])
 
 
-def _describe(args, kind, image, size, placed, fallback, renderer, dry):
+def _frame(box):
+    x, y, width, height = (float(_cm(value)) for value in box)
+    return {"x_cm": x, "y_cm": y, "width_cm": width, "height_cm": height}
+
+
+def _describe(args, kind, size, placed, fallback):
+    """The image line and its DPI or PNG details for the JSON report."""
+    width, height = size
     if kind != "svg":
-        width, height = size
         dpi = round(width / (placed[2] / EMU_PER_INCH))
-        return f"New image: {args.image} ({SHOWN[kind]}, {width} × {height} px, {dpi} dpi at the placed size)"
-    shown = f"New image: {args.image} (SVG, {size[0]:g} × {size[1]:g})"
+        line = f"New image: {args.image} ({SHOWN[kind]}, {width} × {height} px, {dpi} dpi at the placed size)"
+        return line, dpi, None
+    shown = f"New image: {args.image} (SVG, {width:g} × {height:g}), PNG fallback"
+    width, height = _render_size(placed) if fallback is None else image_size(fallback)
     if args.fallback is not None:
-        width, height = image_size(fallback)
-        return f"{shown}, PNG fallback {args.fallback} ({width} × {height} px)"
-    if dry:
-        width, height = _render_size(placed)
-        return f"{shown}, PNG fallback to be rendered by rsvg-convert at {width} × {height} px"
-    width, height = image_size(fallback)
-    return f"{shown}, PNG fallback rendered by rsvg-convert ({width} × {height} px)"
+        line = f"{shown} {args.fallback} ({width} × {height} px)"
+    elif fallback is None:
+        line = f"{shown} to be rendered by rsvg-convert at {width} × {height} px"
+    else:
+        line = f"{shown} rendered by rsvg-convert ({width} × {height} px)"
+    return line, None, {
+        "path": args.fallback, "renderer": "rsvg-convert" if args.fallback is None else None,
+        "width": width, "height": height,
+    }
 
 
 def _render(renderer, svg_path, placed):
@@ -430,4 +449,5 @@ def _parser():
     )
     parser.add_argument("--out", required=True, metavar="NEW.pptx", help="the new deck; must not exist")
     parser.add_argument("--dry-run", action="store_true", help="say what it would do; write nothing")
+    parser.add_argument("--json", action="store_true", help="print one JSON object instead")
     return parser
