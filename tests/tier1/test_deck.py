@@ -139,7 +139,6 @@ def test_reads_a_deck_whose_targets_are_all_written_from_its_root(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="waiting for the code")
 def test_optional_tables_in_shape_order_with_cell_boundaries_and_breaks(tmp_path):
     from tests.deckkit import picture_group, table, text_shape
 

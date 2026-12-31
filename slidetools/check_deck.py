@@ -23,7 +23,7 @@ def _run(args):
     try:
         settings, notes = load_settings_files(args.settings)
         paragraphs = read_manuscript(args.manuscript)
-        decks = [read_deck(path) for path in args.decks]
+        decks = [read_deck(path, tables=args.tables) for path in args.decks]
     except (SettingsError, ManuscriptError, DeckError) as error:
         raise Refusal(str(error)) from None
     report = check(decks, paragraphs, settings, manuscript_name=args.manuscript)
@@ -66,6 +66,10 @@ def _parser():
     )
     parser.add_argument(
         "-q", "--quiet", action="store_true", help="print only FAIL and NOTE lines and the result"
+    )
+    parser.add_argument(
+        "--tables", action="store_true",
+        help="include slide table cells in the text, row by row (charts and SmartArt excluded)",
     )
     parser.add_argument("--json", action="store_true", help="print one JSON object instead")
     return parser

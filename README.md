@@ -77,13 +77,16 @@ Dry run: nothing written; would write new-deck.pptx
 ### check-deck
 
 ```
-check-deck DECK.pptx [DECK2.pptx] --manuscript MANUSCRIPT.docx --settings FILE [--settings FILE ...] [-q] [--json]
+check-deck DECK.pptx [DECK2.pptx] --manuscript MANUSCRIPT.docx --settings FILE [--settings FILE ...] [-q] [--tables] [--json]
 ```
 
 - `DECK.pptx [DECK2.pptx]`: one deck, or two (a greyscale and a colour deck, say) that are also
   checked against each other.
 - `--manuscript MANUSCRIPT.docx`: the Word manuscript.
 - `--settings FILE`: the book's settings (JSON, below). Repeat to combine files.
+- `--tables` includes slide table cells in the text of each deck, in the table's place among
+  the text boxes. It reads each row in turn, one cell at a time, starting each cell on a new
+  line. The first nonblank line can therefore be a title from a table. Notes are unchanged.
 - `-q`, `--quiet`: print only the FAIL and NOTE lines and the result.
 - `--json` prints one JSON object instead. It contains `checks` (each with `status` and
   `message`), `fails`, `result` and `deck_counts`. With `-q`, the OK checks are left out of `checks`.
@@ -107,7 +110,7 @@ In JSON, `deck_counts` has one entry per deck in command-line order, with `deck`
 (a list of slide numbers starting at 1). If the settings leave out a rule, the NOTE omits
 its counts. Its fields in `deck_counts` stay at zero because the check did not run.
 
-**What it reads.** A slide's *text* is the text of every text box on it, in order, a paragraph to
+**What it reads.** By default a slide's *text* is the text of every text box on it, in order, a paragraph to
 a line. Its *title* is the first line of that text that is not blank. Its *notes* are the text in
 its notes. The deck's *title property* is the title in its document properties. The manuscript is
 the paragraphs of the Word file's body, with a line break inside a paragraph read as a space.
@@ -351,7 +354,9 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Known limitations and non-goals
 
-- Text is read from text boxes and placeholders, not from tables, charts or SmartArt on a slide.
+- Slide text comes from text boxes and placeholders. Only `check-deck --tables` also reads
+  tables. Charts and SmartArt are always left out. With `--tables`, any text held in a cell that a
+  merge hides is read too, so it can satisfy a check although the slide does not show it.
 - Only the manuscript's body is read, not its notes, headers or text boxes.
 - `check-deck` only reports; it never fixes a deck.
 - `replace-picture` replaces one picture a run, and edits slides whose XML uses the usual
@@ -360,6 +365,8 @@ media should differ); run `check-deck` on the result; and open it in PowerPoint 
 
 ## Notes for users
 
+- 31 December 2026 — `check-deck` takes `--tables`, which also reads the text in slide tables.
+  Without it nothing changes.
 - 31 December 2026 — `replace-picture` takes `--json`. A picture that hangs over the left or top
   edge of its slide now has its place printed correctly: 2.54 cm to the left reads `-2.54`, where
   it used to read `-3.46`.

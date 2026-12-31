@@ -31,7 +31,7 @@ class Deck:
         self.title = title  # the title property, dc:title in docProps/core.xml
 
 
-def read_deck(path):
+def read_deck(path, *, tables=False):
     parts = read_parts(path)
     presentation = "ppt/presentation.xml"
     if presentation not in parts:
@@ -45,7 +45,8 @@ def read_deck(path):
         root = parse(parts, part, path)
         pictures = sum(1 for _ in root.iter(f"{P}pic"))
         notes = _notes(parts, part, path)
-        slides.append(Slide(number, part, shape_text(root), pictures, notes))
+        text = shape_text(root, tables=tables)
+        slides.append(Slide(number, part, text, pictures, notes))
     return Deck(path, slides, _title(parts, path))
 
 
@@ -121,9 +122,20 @@ def relationships(parts, part, path):
     return out
 
 
-def shape_text(root):
-    """The text of every text shape under `root`, in order, a paragraph to a line."""
-    return "\n".join(_body_text(body) for body in root.iter(f"{P}txBody"))
+def shape_text(root, *, tables=False):
+    """Read text shapes and optionally table cells in document order."""
+    if not tables:
+        return "\n".join(_body_text(body) for body in root.iter(f"{P}txBody"))
+
+    texts = []
+    for node in root.iter():
+        if node.tag == f"{P}txBody":
+            texts.append(_body_text(node))
+        elif node.tag == f"{A}tbl":
+            for cell in node.iterfind(f"{A}tr/{A}tc"):
+                body = cell.find(f"{A}txBody")
+                texts.append(_body_text(body) if body is not None else "")
+    return "\n".join(texts)
 
 
 def _body_text(body):
