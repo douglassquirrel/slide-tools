@@ -424,3 +424,23 @@ def test_the_program_file_starts_with_the_env_python_line_and_is_executable():
     assert COMMAND.read_text().startswith("#!/usr/bin/env python3\n")
     assert os.access(COMMAND, os.X_OK)
 
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_tables_checks_both_decks_and_compares_cells_with_text_boxes(tmp_path, capsys):
+    grey, colour = slides(), colour_slides()
+    for deck, index in [(grey, 1), (colour, 2)]:
+        slide = deck[index]
+        title, caption, credit = slide["texts"]
+        slide["texts"] = [title]
+        slide["tables"] = [[[caption, credit]]]
+    paths = _book(tmp_path, grey=grey, colour=colour)
+    before = {path: path.read_bytes() for path in paths.values()}
+    code, out, err = _run(capsys, _args(paths))
+    assert (code, err) == (1, "")
+    assert "the slide lacks “The herding loop”" in out
+    assert "the slide lacks “Photo by A. Painter, CC BY 4.0.”" in out
+    code, out, err = _run(capsys, _args(paths, "--tables", "--json", "-q"))
+    assert (code, err) == (0, "")
+    assert json.loads(out)["result"] == "RESULT: PASS"
+    assert all(path.read_bytes() == data for path, data in before.items())

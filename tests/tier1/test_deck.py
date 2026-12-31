@@ -137,3 +137,22 @@ def test_reads_a_deck_whose_targets_are_all_written_from_its_root(tmp_path):
     assert [(slide.text, slide.notes) for slide in deck.slides] == [
         ("Figure 1.1", "ALT TEXT: a cat")
     ]
+
+
+@pytest.mark.xfail(strict=True, reason="waiting for the code")
+def test_optional_tables_in_shape_order_with_cell_boundaries_and_breaks(tmp_path):
+    from tests.deckkit import picture_group, table, text_shape
+
+    first = table([["", "Title"], [[["one", " & two"], "three\vfour"], "five"]])
+    other = (
+        '<a:graphicData><a:txBody><a:p><a:r><a:t>outside a table</a:t></a:r></a:p>'
+        '</a:txBody></a:graphicData>'
+    )
+    shapes = (picture_group(first, 8, 1000, 1000) + other + text_shape("middle", 9)
+              + table([["six", "seven"]]) + text_shape("end", 10))
+    path = make_deck(tmp_path / "t.pptx", [{"picture_xml": shapes, "notes": "notes"}])
+    original = read_deck(path).slides[0]
+    assert (original.title, original.text) == ("middle", "middle\nend")
+    slide = read_deck(path, tables=True).slides[0]
+    assert (slide.title, slide.notes) == ("Title", "notes")
+    assert slide.text == "\nTitle\none & two\nthree\nfour\nfive\nmiddle\nsix\nseven\nend"

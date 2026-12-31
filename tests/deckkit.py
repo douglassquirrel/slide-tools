@@ -4,6 +4,7 @@ A deck is a list of slides, each a dict:
     texts     a list of text shapes; each a string (lines become paragraphs) or a list of
               paragraphs, each a string or a list of runs; "\\v" in a run is a line break
     group     text shapes put inside one group shape
+    tables    a list of tables, each a list of rows of cells, after the text shapes
     pictures  how many pictures (1x1 PNGs) the slide holds, default 0
     picture_xml  raw p:pic elements, used instead of `pictures`
     notes     the notes' text (lines become paragraphs), or None for no notes slide
@@ -104,6 +105,7 @@ def _slide_xml(slide):
             f"<p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{inner}</p:grpSp>"
         )
         ident += 1 + len(slide["group"])
+    shapes.extend(table(rows) for rows in slide.get("tables", []))
     if "picture_xml" in slide:
         shapes.append(slide["picture_xml"])
     else:
@@ -298,3 +300,18 @@ def svg(width="800", height="600", view_box=None, prolog='<?xml version="1.0"?>\
     return (
         f'{prolog}<svg xmlns="http://www.w3.org/2000/svg"{attrs}><rect width="10" height="10"/></svg>'
     ).encode()
+
+
+def table(rows):
+    """A slide table with the same paragraphs and runs as text_shape in each cell."""
+    body = []
+    for row in rows:
+        cells = "".join(
+            f"<a:tc><a:txBody><a:bodyPr/>{_paragraphs(cell)}</a:txBody><a:tcPr/></a:tc>"
+            for cell in row
+        )
+        body.append(f'<a:tr h="1000">{cells}</a:tr>')
+    return (
+        f'<p:graphicFrame><a:graphic><a:graphicData uri="{A.rsplit("/", 1)[0]}/table">'
+        f'<a:tbl>{"".join(body)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>'
+    )
